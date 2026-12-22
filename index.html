@@ -278,7 +278,7 @@ body.kb #sheet{padding-bottom:12px}
 
 <script>
 'use strict';
-const VERSION = '2.0.0';
+const VERSION = '2.0.1';
 const SITE = 'babyfeedtracker.co.uk';
 const ON_SITE = location.hostname === SITE;
 // The old address (Milk Run on GitHub Pages) keeps working, and offers to move each phone to the site.
@@ -544,7 +544,7 @@ function renderSettings() {
   <p class="note">Share the log with your partner, or anyone helping out. You both see the same feeds and either of you can log. Each invite code works once.</p>
   <div class="btns"><button class="btn primary" data-act="invite">Invite a phone</button></div>
   <label class="note" for="joinCode" style="display:block">Got an invite code?</label>
-  <div class="code"><input id="joinCode" class="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX" maxlength="40"><button class="btn" data-act="join">Join</button></div>
+  <div class="code"><input id="joinCode" class="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX" maxlength="40">${navigator.clipboard && navigator.clipboard.readText ? '<button class="btn" data-act="pasteJoin">Paste</button>' : ''}<button class="btn" data-act="join">Join</button></div>
   <div class="syncbox" id="syncBox">${syncDetails()}</div>
   <div class="btns"><button class="btn" data-act="syncNow">Sync now</button><button class="btn danger" data-act="unshare">Remove other phones</button></div>
 
@@ -781,14 +781,8 @@ const ACT = {
   eraseYes: () => eraseAll(),
   welcomeStart: () => { L.welcomed = true; save(); closeSheet(); render(); },
   welcomeJoin: () => joinWithCode($('#welcomeCode').value),
-  welcomePaste: async () => {
-    let t = '';
-    try { t = await navigator.clipboard.readText(); } catch (e) { return toast('Press and hold in the box, then tap Paste.'); }
-    const code = extractCode(t);
-    $('#welcomeCode').value = code.length === 12 ? prettyCode(code) : t.trim().slice(0, 40);
-    if (code.length === 12) joinWithCode(code);
-    else toast('That doesn\u2019t look like an invite code.');
-  },
+  welcomePaste: () => pasteAndJoin('welcomeCode'),
+  pasteJoin: () => pasteAndJoin('joinCode'),
 };
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]'); if (!el) return;
@@ -833,6 +827,15 @@ if (window.visualViewport) {
   vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit);
 }
 
+// Pasted text may be the whole invite message or link: pick the code out of it and join.
+async function pasteAndJoin(inputId) {
+  let t = '';
+  try { t = await navigator.clipboard.readText(); } catch (e) { return toast('Press and hold in the box, then tap Paste.'); }
+  const code = extractCode(t), el = $('#' + inputId);
+  if (el) el.value = code.length === 12 ? prettyCode(code) : t.trim().slice(0, 40);
+  if (code.length === 12) joinWithCode(code);
+  else toast('That doesn\u2019t look like an invite code.');
+}
 async function copyText(t) {
   try { await navigator.clipboard.writeText(t); return true; }
   catch (e) { const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (x) {} ta.remove(); if (!ok) toast('Press and hold the code to copy it.'); return ok; }
@@ -1060,19 +1063,35 @@ async function joinWithCode(raw) {
   finally { joining = false; }
   L.hashUsed = code;
   const jc = $('#joinCode'); if (jc) jc.value = '';
-  if (fam === L.fam) { closeSheet(); L.welcomed = true; save(); render(); return toast('This phone is already in that log.'); }
+  if (fam === L.fam) {
+    closeSheet(); L.welcomed = true; save(); render();
+    toast('This phone is already in that log. Syncing now\u2026');
+    await flush();
+    return toast(L.err || `Synced. This phone has ${plural(live().length, 'entry', 'entries')}.`);
+  }
   const oldK = await keys();
   if (L.push && L.live && oldK) api('unsub', { d: L.dev }, oldK).catch(() => {});
   S.cfg.u = 0;   // take the shared log's settings
   closeSheet();
   moveTo(fam, { events: true, cfg: false });
   toast('Joined. Fetching the log\u2026');
+  await flush();
+  if (L.fam === fam) toast(L.err || `Joined. This phone now has ${plural(live().length, 'entry', 'entries')}.`);
+}
+// Before a code is handed out, this phone's whole log is sent again, so the phone that joins gets
+// everything even if an earlier sync from here missed some.
+async function sendWholeLog() {
+  for (const id in S.ev) L.out[id] = 1;
+  if ((S.cfg.u || 0) > 0) L.cfgDirty = true;
+  L.live = true; save();
+  await flush();
+  if (L.err) throw Object.assign(new Error('Couldn\u2019t upload this phone\u2019s log, so no code was made. Check the connection and try again.'), { status: 1 });
 }
 async function openInvite() {
   F = { kind: 'invite' };
-  infoSheet('Invite a phone', '<p class="note">Making a one-time code\u2026</p>');
+  infoSheet('Invite a phone', '<p class="note">Uploading this phone\u2019s log and making a one-time code\u2026</p>');
   let code;
-  try { code = await createInvite(); }
+  try { await sendWholeLog(); code = await createInvite(); }
   catch (e) { if (F.kind === 'invite') setSheetBody(`<p class="note due">${esc(errText(e))}</p>`); return; }
   if (F.kind !== 'invite') return;
   F.code = code; F.pollUntil = Date.now() + 10 * MIN;
@@ -1080,7 +1099,6 @@ async function openInvite() {
     <div class="invite-code">${prettyCode(code)}</div>
     <div class="actions"><button class="btn primary block" data-act="invShare">Send invite</button><button class="btn block" data-act="invCopy">Copy code</button></div>
     <p class="note" id="invState">The code works once, for 48 hours. Waiting for the other phone to join\u2026</p>`);
-  flushSoon(100);
   pollInvite(code);
 }
 let inviteT = null;
@@ -1109,13 +1127,9 @@ async function shareInviteCode(code) {
 // On the old Milk Run address: hand this phone's log to the new app with a one-time invite.
 async function openMove() {
   F = { kind: 'move' };
-  infoSheet('Move to the new app', '<p class="note">Making a one-time code\u2026</p>');
+  infoSheet('Move to the new app', '<p class="note">Uploading this phone\u2019s log and making a one-time code\u2026</p>');
   let code;
-  // Send this phone's whole log again first, so the new app gets everything even if an earlier sync missed some.
-  for (const id in S.ev) L.out[id] = 1;
-  if ((S.cfg.u || 0) > 0) L.cfgDirty = true;
-  L.live = true; save();
-  try { await flush(); if (L.err) throw Object.assign(new Error(L.err), { status: 1 }); code = await createInvite(); }
+  try { await sendWholeLog(); code = await createInvite(); }
   catch (e) { if (F.kind === 'move') setSheetBody(`<p class="note due">${esc(errText(e))}</p>`); return; }
   if (F.kind !== 'move') return;
   F.code = code; F.pollUntil = Date.now() + 30 * MIN;
@@ -1266,8 +1280,8 @@ function welcome() {
 // iPhone keeps Safari and Home Screen apps apart, so an invite opened in Safari is saved for the app.
 function joinInstallSheet(code) {
   F = { kind: 'joinInstall', code };
-  infoSheet('You\u2019re invited', `<p class="note">Someone shared their baby feed log with you. Install the app first, so it can send you reminders:</p>
-    <ol class="steps"><li>Tap <b>Copy code</b>.</li><li>Tap Share, then <b>Add to Home Screen</b>.</li><li>Open <b>Feed Tracker</b> from your Home Screen and tap <b>Paste invite code</b>.</li></ol>
+  infoSheet('You\u2019re invited', `<p class="note">Someone shared their baby feed log with you. Use the code in the Home Screen app, so it can send you reminders:</p>
+    <ol class="steps"><li>Tap <b>Copy code</b>.</li><li>No Feed Tracker on your Home Screen yet? Tap Share, then <b>Add to Home Screen</b>.</li><li>Open <b>Feed Tracker</b> and tap <b>Paste invite code</b>. If it\u2019s already set up, go to Settings, Sharing and tap <b>Paste</b>.</li></ol>
     <div class="invite-code">${prettyCode(code)}</div>
     <div class="actions"><button class="btn primary block" data-act="invCopy">Copy code</button><button class="btn block" data-act="joinHere">Join here in Safari instead</button></div>
     <p class="note">The code works once, so use it in the app you\u2019ll keep.</p>`);
