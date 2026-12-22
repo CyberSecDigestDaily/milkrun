@@ -1,0 +1,12 @@
+{
+  // Deployed as https://milkrun-sync.makingmylifeeasierthroughnonsense.workers.dev
+  "name": "milkrun-sync",
+  "main": "worker.js",
+  "compatibility_date": "2025-09-01",
+  "workers_dev": true,
+  "durable_objects": {
+    "bindings": [{ "name": "FAMILY", "class_name": "Family" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Family"] }]
+  // Optional secret: NTFY_TOKEN (an ntfy.sh access token) if alerts ever hit ntfy's shared-IP limits.
+}

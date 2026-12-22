@@ -120,6 +120,9 @@ a{color:inherit}
 .set .row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:52px;border-bottom:1px solid color-mix(in srgb,var(--line) 55%,transparent)}
 .set .row label,.set .row .lbl{font-weight:600}
 .set p.note{color:var(--dusk);font-size:15px;margin:10px 0}
+.set .due,.entry .due{color:var(--rose);font-weight:600}
+.syncbox{margin:10px 0;padding:12px 14px;border-radius:16px;background:var(--ink-2);color:var(--dusk);font-size:15px}
+.syncbox p{margin:0 0 4px}.syncbox p:last-child{margin:0}
 .set h3{color:var(--dusk);font-size:15.5px;margin:14px 0 8px}
 .set ol{padding-left:22px;margin:10px 0;color:var(--dusk);font-size:15.5px}
 .set ol li{margin:0 0 8px}
@@ -261,8 +264,10 @@ body.kb #sheet{padding-bottom:12px}
 
 <script>
 'use strict';
-const VERSION = '1.1.0';
-const NTFY = 'https://ntfy.sh';
+const VERSION = '1.2.0';
+// Sync and alert service (Cloudflare Worker, source in sync-worker/). ntfy.sh no longer accepts
+// publishes from web pages, so the phones talk to this service and it talks to ntfy.
+const API = 'https://milkrun-sync.makingmylifeeasierthroughnonsense.workers.dev';
 const MIN = 6e4, HOUR = 36e5, DAY = 864e5;
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -281,7 +286,9 @@ let S = store.get('state', null) || { v: 1, ev: {}, act: null, actU: 0, cfg: {},
 S.cfg = Object.assign({}, DEFAULT_CFG, S.cfg);
 S.al = S.al || { due: null, nudge: null, u: 0 };
 let L = store.get('local', null) || {};
-L = Object.assign({ dev: rid(8), fam: '', seen: 0, dirty: false, synced: 0, err: '', welcomed: false, hideInstall: false }, L);
+L = Object.assign({ dev: rid(8), fam: '', seq: 0, out: {}, cfgDirty: false, alSig: '', dirty: false, synced: 0, err: '', welcomed: false, hideInstall: false }, L);
+// Version 1.2 moved sync to the new service: send this phone's whole history there once.
+if (!L.v2) { L.v2 = 1; L.seq = 0; L.out = {}; for (const id in S.ev) L.out[id] = 1; L.cfgDirty = true; L.alSig = ''; L.dirty = true; }
 function save() { store.set('state', S); store.set('local', L); }
 
 /* ---------- formatting ---------- */
@@ -327,19 +334,22 @@ function nappyText(n) { return isDry(n) ? 'Clean and dry' : n.w && n.d ? 'Wet an
 
 /* ---------- commits ---------- */
 function commit(wait = 250) { S.u = Date.now(); L.dirty = true; save(); render(); flushSoon(wait); }
+// Every local change goes through here: it is stamped and queued for the partner's phone.
+function setEv(e) { e.u = Date.now(); e.by = L.dev; S.ev[e.i] = e; L.out[e.i] = 1; }
 function putEvent(e, msg, prev) {
-  e.u = Date.now(); S.ev[e.i] = e; commit();
+  setEv(e); commit();
   const due = e.k === 'f' && feeds()[0] && feeds()[0].i === e.i ? nextDue() : null;
   toast(`${msg}${due && due > Date.now() ? ` Next feed ${fmt.hm(due)}.` : ''}`, () => {
-    S.ev[e.i] = prev ? Object.assign({}, prev, { u: Date.now() }) : Object.assign({}, e, { x: 1, u: Date.now() });
+    setEv(prev ? Object.assign({}, prev) : Object.assign({}, e, { x: 1 }));
     commit();
   });
 }
 function deleteEvent(id) {
   const old = S.ev[id]; if (!old) return;
-  S.ev[id] = Object.assign({}, old, { x: 1, u: Date.now() }); commit();
-  toast(old.k === 'n' ? 'Nappy deleted.' : 'Feed deleted.', () => { S.ev[id] = Object.assign({}, old, { x: 0, u: Date.now() }); commit(); });
+  setEv(Object.assign({}, old, { x: 1 })); commit();
+  toast(old.k === 'n' ? 'Nappy deleted.' : 'Feed deleted.', () => { setEv(Object.assign({}, old, { x: 0 })); commit(); });
 }
+function cfgChanged(wait) { S.cfg.u = Date.now(); L.cfgDirty = true; commit(wait); }
 
 /* ---------- views ---------- */
 let view = 'now';
@@ -350,6 +360,7 @@ function go(to) {
   for (const t of document.querySelectorAll('.tab')) { if (t.dataset.to === to) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current'); }
   window.scrollTo(0, 0);
   render();
+  if (to === 'settings') loadStatus();
 }
 function render() {
   $('#brandName').textContent = S.cfg.name.trim() || 'Milk Run';
@@ -441,8 +452,19 @@ function renderDay(now) {
 }
 
 /* ---------- history ---------- */
+// While sync was broken both phones logged on their own, so the same feed or nappy may be in twice.
+function findDupes(evs) {
+  const out = new Set(), list = evs.slice().sort((a, b) => a.s - b.s);
+  for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length && list[j].s - list[i].s <= 10 * MIN; j++) {
+    const a = list[i], b = list[j];
+    if (a.k !== b.k || !a.by || !b.by || a.by === b.by) continue;
+    const same = a.k === 'n' ? (!!a.w === !!b.w && !!a.d === !!b.d) : (Math.abs((a.b || 0) - (b.b || 0)) <= 5 && (a.m || 'f') === (b.m || 'f'));
+    if (same) { out.add(a.i); out.add(b.i); }
+  }
+  return out;
+}
 function renderHistory() {
-  const evs = live().sort((a, b) => b.s - a.s), fl = evs.filter(e => e.k === 'f');
+  const evs = live().sort((a, b) => b.s - a.s), fl = evs.filter(e => e.k === 'f'), dupes = findDupes(evs);
   let html = `<h1 class="page-title">History</h1><div class="add-row"><button class="btn" data-act="feed">Add feed</button><button class="btn" data-act="nappy">Add nappy</button></div>`;
   if (!evs.length) { setHTML($('#v-history'), html + '<p class="empty">Nothing logged yet. Feeds and nappies show up here, newest first. Tap one to change it.</p>'); return; }
   let cur = '', group = [];
@@ -450,14 +472,14 @@ function renderHistory() {
     if (!group.length) return;
     const gf = group.filter(e => e.k === 'f'), ml = gf.reduce((t, e) => t + (e.b || 0), 0), nn = group.length - gf.length;
     html += `<div class="daygroup"><div class="dayhead"><h2>${cur}</h2><span>${plural(gf.length, 'feed')}${ml ? `, ${ml} ml` : ''}, ${plural(nn, 'nappy', 'nappies')}</span></div>`;
-    for (const e of group) html += entryRow(e, fl);
+    for (const e of group) html += entryRow(e, fl, dupes);
     html += '</div>'; group = [];
   };
   for (const e of evs) { const d = fmt.day(e.s); if (d !== cur) { flush(); cur = d; } group.push(e); }
   flush();
   setHTML($('#v-history'), html);
 }
-function entryRow(e, fl) {
+function entryRow(e, fl, dupes) {
   let dot = 'n', ti = 'Nappy', de = '', gap = '';
   if (e.k === 'n') { de = nappyText(e); if (isDry(e)) { dot = 'c'; ti = 'Nappy check'; } }
   else {
@@ -466,7 +488,7 @@ function entryRow(e, fl) {
     const i = fl.indexOf(e), prev = fl[i + 1];
     if (prev) gap = `+${fmt.short(e.s - prev.s)}`;
   }
-  return `<button class="entry" data-act="edit" data-id="${e.i}"><span class="t">${fmt.hm(e.s)}</span><span class="dot ${dot}"></span><span class="d"><div class="ti">${ti}</div><div class="de">${esc(cap(de))}</div></span><span class="gap">${gap}</span></button>`;
+  return `<button class="entry" data-act="edit" data-id="${e.i}"><span class="t">${fmt.hm(e.s)}</span><span class="dot ${dot}"></span><span class="d"><div class="ti">${ti}</div><div class="de">${esc(cap(de))}</div>${dupes && dupes.has(e.i) ? '<div class="de due">Possible duplicate: logged on both phones</div>' : ''}</span><span class="gap">${gap}</span></button>`;
 }
 
 /* ---------- settings ---------- */
@@ -474,7 +496,6 @@ let K = null;
 function renderSettings() {
   const c = S.cfg;
   const chipset = (name, val, opts) => `<div class="chips">${opts.map(([v, l]) => `<button class="chip" data-act="cfgChip" data-k="${name}" data-v="${v}" aria-pressed="${String(val) === String(v)}">${l}</button>`).join('')}</div>`;
-  const synced = syncText();
   setHTML($('#v-settings'), `
   <h1 class="page-title">Settings</h1>
   <h2>Baby</h2>
@@ -500,12 +521,14 @@ function renderSettings() {
     <li>Allow notifications, including Time Sensitive ones.</li>
   </ol>
   <div class="btns"><button class="btn primary" data-act="testAlert">Send a test alert</button></div>
+  <p class="note" id="alertNote">${alertText()}</p>
   <p class="note">If you use a Sleep or Do Not Disturb focus at night, add ntfy to its allowed apps so alerts still get through.</p>
 
   <h2>Partner</h2>
-  <p class="note">Share Milk Run so both phones show the same feeds and either of you can log. Entries are end-to-end encrypted with your family code; only phones with the code can read them.</p>
+  <p class="note">Share Milk Run so both phones show the same feeds and either of you can log. Entries are end-to-end encrypted with your family code; only phones with the code can read them. Both phones must show the same code here.</p>
   <div class="code"><output id="famCode">${esc(prettyCode(L.fam))}</output><button class="btn" data-act="share">Share invite</button></div>
-  <p class="note" id="syncNote">${esc(synced)}</p>
+  <div class="syncbox" id="syncBox">${syncDetails()}</div>
+  <div class="btns"><button class="btn" data-act="syncNow">Sync now</button></div>
   <div class="field"><label class="note" for="joinCode">Have an invite code from your partner?</label>
     <div class="code"><input id="joinCode" class="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX"><button class="btn" data-act="paste">Paste</button></div>
     <button class="btn" data-act="join">Join</button>
@@ -527,10 +550,31 @@ function renderSettings() {
   <p class="foot">Milk Run ${VERSION}. Entries live on your phones. Not medical advice.</p>`);
 }
 function syncText() { return L.synced ? `Last synced ${Date.now() - L.synced < MIN ? 'just now' : fmt.short(Date.now() - L.synced) + ' ago'}.` : 'Not synced yet.'; }
+function syncDetails() {
+  const all = live(), theirs = all.filter(e => e.by && e.by !== L.dev).length, waiting = Object.keys(L.out).length;
+  const lines = [];
+  lines.push(L.err ? `<span class="due">${esc(L.err)}</span>` : esc(syncText()));
+  lines.push(`This phone has ${plural(all.length, 'entry', 'entries')}; ${theirs} came from your partner\u2019s phone.`);
+  if (waiting) lines.push(`${plural(waiting, 'change')} waiting to send.`);
+  if (status && typeof status.entries === 'number' && !theirs) lines.push('Nothing from your partner yet. Open Milk Run on their phone, and check it shows the same code as above.');
+  return lines.map(l => `<p>${l}</p>`).join('');
+}
+function alertText() {
+  if (!S.cfg.alerts) return 'Alerts are off.';
+  if (!status) return '';
+  if (status.error) return '';
+  const parts = [], p = status.plan, last = status.lastAlert;
+  const next = p && p.items.filter(x => !x.sent).sort((a, b) => a.at - b.at)[0];
+  if (next) parts.push(`Next alert at ${fmt.hm(next.at)}.`);
+  if (last && last.ok) parts.push(`Last alert sent at ${fmt.hm(last.sentAt)}.`);
+  else if (last && !last.ok && Date.now() - last.when < 2 * HOUR) parts.push(`<span class="due">ntfy refused the last alert (${esc(last.error.slice(0, 80))}). Milk Run keeps retrying for 45 minutes.</span>`);
+  return parts.join(' ');
+}
 // Update the changing bits of Settings without rebuilding it, so typing in a field is never interrupted.
 function liveSettings() {
   if (view !== 'settings') return;
-  const n = $('#syncNote'); if (n) n.textContent = syncText();
+  const b = $('#syncBox'); if (b) setHTML(b, syncDetails());
+  const n = $('#alertNote'); if (n) setHTML(n, alertText());
   const a = $('#alertTopic'); if (a && K) a.textContent = K.at;
 }
 function prettyCode(c) { return (c || '').replace(/(.{4})(?=.)/g, '$1-'); }
@@ -659,8 +703,9 @@ const ACT = {
   whenNow: () => setWhen(Date.now()),
   edit: el => { const e = S.ev[el.dataset.id]; if (!e) return; e.k === 'n' ? openNappy(e) : openFeed(e); },
   del: el => { if (!F.confirmDel) { F.confirmDel = true; el.textContent = 'Tap again to delete'; return; } const id = F.id; closeSheet(); deleteEvent(id); },
-  cfgStep: el => { const k = el.dataset.k, d = Number(el.dataset.d), [lo, hi] = k === 'every' ? [60, 360] : [60, 480]; S.cfg[k] = Math.min(hi, Math.max(lo, S.cfg[k] + d)); S.cfg.u = Date.now(); commit(1500); },
-  cfgChip: el => { S.cfg[el.dataset.k] = Number(el.dataset.v); S.cfg.u = Date.now(); commit(1500); },
+  cfgStep: el => { const k = el.dataset.k, d = Number(el.dataset.d), [lo, hi] = k === 'every' ? [60, 360] : [60, 480]; S.cfg[k] = Math.min(hi, Math.max(lo, S.cfg[k] + d)); cfgChanged(1500); },
+  cfgChip: el => { S.cfg[el.dataset.k] = Number(el.dataset.v); cfgChanged(1500); },
+  syncNow: async () => { toast('Syncing…'); await flush(); toast(L.err ? L.err : 'Synced.'); loadStatus(); },
   copy: async el => { const t = el.dataset.what === 'topic' ? (K && K.at) : prettyCode(L.fam); if (t && await copyText(t)) toast('Copied.'); },
   testAlert: () => testAlert(),
   share: () => shareInvite(),
@@ -689,8 +734,8 @@ document.addEventListener('change', e => {
     const v = readWhen();
     if (isFinite(v) && $('#wDate').value !== fmt.date(v)) $('#wDate').value = fmt.date(v);
     updateRel();
-  } else if (t.id === 'cfgAlerts' || t.id === 'cfgAlarm') { S.cfg[t.id === 'cfgAlerts' ? 'alerts' : 'alarm'] = t.checked; S.cfg.u = Date.now(); commit(); }
-  else if (t.id === 'cfgName') { S.cfg.name = t.value.trim().slice(0, 24); S.cfg.u = Date.now(); commit(); }
+  } else if (t.id === 'cfgAlerts' || t.id === 'cfgAlarm') { S.cfg[t.id === 'cfgAlerts' ? 'alerts' : 'alarm'] = t.checked; cfgChanged(); }
+  else if (t.id === 'cfgName') { S.cfg.name = t.value.trim().slice(0, 24); cfgChanged(); }
   else if (t.id === 'restoreFile' && t.files[0]) restoreData(t.files[0]);
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); if (e.key === 'Enter' && e.target.id === 'amt') e.target.blur(); });
@@ -718,19 +763,24 @@ async function copyText(t) {
   catch (e) { const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (x) {} ta.remove(); if (!ok) toast('Press and hold to copy it.'); return ok; }
 }
 
-/* ---------- crypto + sync (ntfy.sh relay, end-to-end encrypted) ---------- */
+/* ---------- crypto + sync (Milk Run sync service, end-to-end encrypted) ---------- */
 const enc = new TextEncoder(), dec = new TextDecoder();
 const sha = async s => new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(s)));
+const hex = u8 => Array.from(u8, x => x.toString(16).padStart(2, '0')).join('');
 const b64u = {
   e: u8 => { let s = ''; for (let i = 0; i < u8.length; i += 8192) s += String.fromCharCode.apply(null, u8.subarray(i, i + 8192)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); },
   d: s => { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); },
 };
+// Everything below comes from the family code: the encryption key, the family's id on the sync
+// service (dt), the key the service checks (a, never the code itself) and the ntfy alert topic (at).
 async function keys() {
   if (!L.fam) return null;
   if (K && K.fam === L.fam) return K;
   const raw = await sha('milkrun/key/' + L.fam);
   const key = await crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
-  K = { fam: L.fam, key, dt: 'mrd-' + b32(await sha('milkrun/data/' + L.fam)).slice(0, 26).toLowerCase(), at: 'milkrun-' + b32(await sha('milkrun/alert/' + L.fam)).slice(0, 16).toLowerCase() };
+  K = { fam: L.fam, key, a: hex(await sha('milkrun/auth/' + L.fam)),
+    dt: 'mrd-' + b32(await sha('milkrun/data/' + L.fam)).slice(0, 26).toLowerCase(),
+    at: 'milkrun-' + b32(await sha('milkrun/alert/' + L.fam)).slice(0, 16).toLowerCase() };
   return K;
 }
 async function zip(u8, inflate) {
@@ -752,49 +802,63 @@ async function unseal(str, k) {
   if (h[3] === 'z') data = await zip(data, true);
   return JSON.parse(dec.decode(data));
 }
+// Newest change wins, entry by entry.
 function merge(o) {
   let ch = false;
-  for (const e of o.ev || []) { const c = S.ev[e.i]; if (!c || (e.u || 0) > (c.u || 0)) { S.ev[e.i] = e; ch = true; } }
-  if ((o.actU || 0) > (S.actU || 0)) { S.act = o.act || null; S.actU = o.actU; }
-  if (o.cfg && (o.cfg.u || 0) > (S.cfg.u || 0)) { S.cfg = Object.assign({}, DEFAULT_CFG, o.cfg); ch = true; }
-  if (o.al && (o.al.u || 0) > (S.al.u || 0)) { S.al = o.al; ch = true; }
+  for (const e of o.ev || []) {
+    if (!e || !e.i || !e.k) continue;
+    const c = S.ev[e.i];
+    if (!c || (e.u || 0) > (c.u || 0)) { S.ev[e.i] = e; delete L.out[e.i]; ch = true; }
+  }
+  if (o.cfg && (o.cfg.u || 0) > (S.cfg.u || 0)) { S.cfg = Object.assign({}, DEFAULT_CFG, o.cfg); L.cfgDirty = false; ch = true; }
   return ch;
 }
-async function snapshot(k) {
-  const now = Date.now();
-  for (const hrs of [120, 72, 48, 24, 12, 6]) {
-    const cut = now - hrs * HOUR;
-    const ev = Object.values(S.ev).filter(e => e.s >= cut || (e.u || 0) >= cut);
-    const msg = await seal({ v: 1, d: L.dev, t: now, ev, act: S.act, actU: S.actU, cfg: S.cfg, al: S.al }, k);
-    if (msg.length < 3900) return msg;
-  }
-  throw new Error('Sync payload too large');
+async function api(path, body) {
+  const k = await keys();
+  const payload = JSON.stringify(Object.assign({ a: k.a }, body));
+  let r;
+  try { r = await fetch(`${API}/v1/f/${k.dt}/${path}`, { method: 'POST', body: payload, cache: 'no-store', keepalive: path !== 'pull' && payload.length < 60000 }); }
+  catch (e) { throw Object.assign(new Error('network'), { status: 0 }); }
+  let j = null; try { j = await r.json(); } catch (e) {}
+  if (!r.ok) throw Object.assign(new Error((j && j.error) || `HTTP ${r.status}`), { status: r.status });
+  return j;
 }
-function netError(r) {
-  if (r && r.status === 429) return 'Sync and alerts are paused: the free ntfy limit for your connection was reached. They resume automatically.';
-  return navigator.onLine ? 'Couldn’t reach the sync service. Retrying.' : 'Offline. Changes will sync when you’re back online.';
+function netError(e) {
+  if (!navigator.onLine || !e || e.status === 0) return navigator.onLine ? 'Couldn\u2019t reach the sync service. Retrying.' : 'Offline. Changes will sync when you\u2019re back online.';
+  if (e.status === 403) return 'This phone\u2019s family code doesn\u2019t match the shared one. Join again from Settings, Partner.';
+  return `Sync problem: ${e.message}. Retrying.`;
 }
-let pulling = false;
-async function pull() {
-  if (pulling || !L.fam) return;
-  pulling = true;
+// One run at a time; a request made during a run starts one more run after it, so nothing is missed
+// (for example joining a family while the start-up sync is still going).
+function serial(fn) {
+  let running = null, again = false;
+  return () => {
+    if (running) { again = true; return running; }
+    running = (async () => { let out; do { again = false; out = await fn(); } while (again); return out; })().finally(() => { running = null; });
+    return running;
+  };
+}
+const pull = serial(doPull);
+async function doPull() {
+  if (!L.fam) return false;
+  const fam = L.fam;
   try {
     const k = await keys();
-    const r = await fetch(`${NTFY}/${k.dt}/json?poll=1&since=${L.seen ? String(L.seen - 2) : '12h'}`, { cache: 'no-store' });
-    if (!r.ok) throw Object.assign(new Error('pull'), { r });
     let ch = false;
-    for (const line of (await r.text()).split('\n')) {
-      if (!line.trim()) continue;
-      let m; try { m = JSON.parse(line); } catch (e) { continue; }
-      if (m.event !== 'message' || !m.message) continue;
-      if (m.time > L.seen) L.seen = m.time;
-      try { const o = await unseal(m.message, k); if (o.d !== L.dev && merge(o)) ch = true; } catch (e) {}
+    for (let page = 0; page < 40; page++) {
+      const r = await api('pull', { after: L.seq });
+      if (L.fam !== fam) return false;   // switched family meanwhile: drop this result
+      for (const it of r.items || []) {
+        if (it.d !== L.dev) { try { if (merge(await unseal(it.m, k))) ch = true; } catch (e) {} }
+        if (it.seq > L.seq) L.seq = it.seq;
+      }
+      if (!r.more) break;
     }
-    if (L.err && !L.dirty) L.err = '';
+    if (L.err && !Object.keys(L.out).length) L.err = '';
     L.synced = Date.now(); save();
     if (ch) render(); else { renderNotices(); liveSettings(); }
-  } catch (e) { L.err = netError(e.r); save(); renderNotices(); }
-  finally { pulling = false; }
+    return ch;
+  } catch (e) { L.err = netError(e); save(); renderNotices(); liveSettings(); return false; }
 }
 function alertPlan() {
   const out = {};
@@ -808,61 +872,65 @@ function alertPlan() {
   if (S.cfg.nudge) out.nudge = { at: due + S.cfg.nudge * MIN, title: `Feed overdue${who}`, body: `It was due at ${fmt.hm(due)} and no feed has been logged yet.` };
   return out;
 }
-async function ntfyPublish(k, seq, w) {
-  const body = { topic: k.at, title: w.title, message: w.body, priority: 5, tags: ['baby_bottle'] };
-  if (seq) body.sequence_id = seq;
-  if (w.at) body.delay = String(Math.floor(w.at / 1000));
-  const r = await fetch(NTFY + '/', { method: 'POST', body: JSON.stringify(body), keepalive: true });
-  if (!r.ok) throw Object.assign(new Error('publish'), { r });
-}
-async function ntfyCancel(k, seq) {
-  const r = await fetch(`${NTFY}/${k.at}/${seq}/delete`, { keepalive: true, cache: 'no-store' });
-  if (!r.ok && r.status !== 404) throw Object.assign(new Error('cancel'), { r });
-}
-let flushT = null, flushing = false, again = false;
+// The newest change this phone knows about. The service keeps the alert plan with the highest one.
+function watermark() { let w = S.cfg.u || 0; for (const e of Object.values(S.ev)) if ((e.u || 0) > w) w = e.u; return w; }
+
+let flushT = null;
 function flushSoon(ms) { clearTimeout(flushT); flushT = setTimeout(flush, ms); }
-async function flush() {
+const flush = serial(doFlush);
+async function doFlush() {
   if (!L.fam) return;
-  if (flushing) { again = true; return; }
-  flushing = true;
+  clearTimeout(flushT);
+  const fam = L.fam;
   try {
-    const k = await keys(), now = Date.now(), want = alertPlan(), jobs = [];
-    for (const seq of ['due', 'nudge']) {
-      const w = want[seq] && want[seq].at > now + 15000 ? want[seq] : null;
-      const have = S.al[seq], pending = have && have.at > now;
-      const sig = w ? `${w.at}|${w.title}|${w.body}` : '';
-      if (w && (!pending || have.sig !== sig)) jobs.push(ntfyPublish(k, seq, w).then(() => { S.al[seq] = { at: w.at, sig }; S.al.u = Date.now(); L.dirty = true; }));
-      else if (!w && pending) jobs.push(ntfyCancel(k, seq).then(() => { S.al[seq] = null; S.al.u = Date.now(); L.dirty = true; }));
+    const k = await keys();
+    // 1. Send this phone's changes.
+    const ids = Object.keys(L.out);
+    if (ids.length || L.cfgDirty) {
+      const sent = ids.map(id => [id, S.ev[id] && S.ev[id].u]);
+      const ev = ids.map(id => S.ev[id]).filter(Boolean).map(e => Object.assign({}, e, { by: e.by || L.dev }));
+      const cfgU = S.cfg.u;
+      const m = await seal({ v: 2, d: L.dev, t: Date.now(), ev, cfg: L.cfgDirty ? S.cfg : undefined }, k);
+      await api('push', { d: L.dev, m });
+      for (const [id, u] of sent) { if (S.ev[id] && S.ev[id].u === u) { delete L.out[id]; if (!S.ev[id].by) S.ev[id].by = L.dev; } }
+      if (S.cfg.u === cfgU) L.cfgDirty = false;
+      save();
     }
-    const res = await Promise.allSettled(jobs);
-    const failed = res.find(x => x.status === 'rejected');
-    if (L.dirty) {
-      L.dirty = false;
-      try {
-        const msg = await snapshot(k);
-        const r = await fetch(`${NTFY}/${k.dt}?firebase=no`, { method: 'POST', body: msg, keepalive: true });
-        if (!r.ok) throw Object.assign(new Error('sync'), { r });
-      } catch (e) { L.dirty = true; throw e; }
-    }
-    if (failed) throw failed.reason;
+    // 2. Fetch the partner's changes, so the alert plan below is built from everything.
+    await doPull();
+    if (L.fam !== fam) return;
+    // 3. Hand the next alerts to the service, which sends them through ntfy when they fall due.
+    const plan = alertPlan(), now = Date.now();
+    const items = ['due', 'nudge'].filter(key => plan[key] && plan[key].at > now + 15000).map(key => Object.assign({ key }, plan[key]));
+    const sig = JSON.stringify(items);
+    if (sig !== L.alSig) { await api('alerts', { topic: k.at, w: watermark(), items }); L.alSig = sig; }
+    L.dirty = Object.keys(L.out).length > 0 || L.cfgDirty;
     L.err = ''; L.synced = Date.now();
-  } catch (e) { L.err = netError(e.r); flushSoon(30000); }
-  finally { flushing = false; save(); renderNotices(); liveSettings(); if (again) { again = false; flushSoon(300); } }
+  } catch (e) { L.err = netError(e); flushSoon(30000); }
+  finally { save(); renderNotices(); liveSettings(); }
 }
 async function testAlert() {
-  try { const k = await keys(); await ntfyPublish(k, '', { title: 'Milk Run test', body: 'Alerts are working. You’ll get one like this when a feed is due.' }); toast('Test alert sent. It should arrive in a few seconds.'); }
-  catch (e) { toast(e.r && e.r.status === 429 ? 'ntfy’s free limit was reached. Try again later.' : 'Couldn’t send. Check your connection.'); }
+  toast('Sending a test alert…');
+  try { const k = await keys(); await api('test', { topic: k.at }); toast('Test alert sent. It should arrive in a few seconds.'); }
+  catch (e) { toast(e.status === 502 ? 'ntfy didn\u2019t take the alert. Try again in a minute.' : 'Couldn\u2019t send. Check your connection.'); }
+  loadStatus();
+}
+// Settings shows what the sync service knows, so a pairing or alert problem is visible.
+let status = null;
+async function loadStatus() {
+  try { status = await api('status', {}); } catch (e) { status = { error: netError(e) }; }
+  liveSettings();
 }
 async function joinFamily(raw, fromWelcome) {
   const code = normCode(raw);
   if (code.length !== 20) return toast('That code should be 20 letters and numbers.');
-  if (code === L.fam) { toast('You’re already sharing with this code.'); if (fromWelcome) { L.welcomed = true; save(); closeSheet(); } return; }
-  L.fam = code; L.seen = 0; K = null; L.welcomed = true;
-  S.al = { due: null, nudge: null, u: 0 };
-  L.dirty = live().length > 0;
+  if (code === L.fam) { toast('You\u2019re already sharing with this code.'); if (fromWelcome) { L.welcomed = true; save(); closeSheet(); } return; }
+  L.fam = code; K = null; L.welcomed = true; L.seq = 0; L.alSig = ''; status = null;
+  L.out = {}; for (const id in S.ev) L.out[id] = 1;   // bring this phone's entries into the shared family
+  L.dirty = true;
   save(); closeSheet();
-  toast('Joined. Fetching feeds…');
-  await pull(); render(); flushSoon(200);
+  toast('Joined. Fetching feeds\u2026');
+  await flush(); render();
 }
 async function shareInvite() {
   const url = `${location.origin}${location.pathname}#join=${prettyCode(L.fam)}`;
@@ -894,7 +962,7 @@ async function restoreData(file) {
     const o = JSON.parse(await file.text());
     if (o.app !== 'milkrun' || !Array.isArray(o.ev)) throw new Error('bad');
     const now = Date.now(); let n = 0;
-    for (const e of o.ev) { if (!e || !e.i || !e.k || !isFinite(e.s)) continue; const c = S.ev[e.i]; if (!c || (e.u || 0) >= (c.u || 0)) { S.ev[e.i] = Object.assign({}, e, { u: Math.max(e.u || 0, now) }); n++; } }
+    for (const e of o.ev) { if (!e || !e.i || !e.k || !isFinite(e.s)) continue; const c = S.ev[e.i]; if (!c || (e.u || 0) >= (c.u || 0)) { S.ev[e.i] = Object.assign({}, e, { u: Math.max(e.u || 0, now) }); L.out[e.i] = 1; n++; } }
     commit(); toast(`Restored ${plural(n, 'entry', 'entries')}.`);
   } catch (e) { toast('That file isn’t a Milk Run backup.'); }
 }

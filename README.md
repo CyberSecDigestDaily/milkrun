@@ -25,11 +25,16 @@ The left/right breastfeeding timer from version 1.0 is removed for now. The full
 ## How it works
 
 - Single-file web app (`index.html`), no build step and no dependencies. Works offline via `sw.js`.
-- Entries live in each phone's local storage.
-- Phones sync through [ntfy.sh](https://ntfy.sh) as a relay. Each sync message is an AES-GCM-encrypted snapshot of recent entries. The key comes from the family code, which never leaves the phones, so ntfy only sees ciphertext.
-- Alerts are scheduled ntfy messages with a sequence ID. Logging a new feed replaces the pending alert.
+- Entries live on each phone. Sync and alerts go through a small Cloudflare Worker, `milkrun-sync` (source in `sync-worker/`), with one SQLite Durable Object per family.
+- Every change is sent as a batch encrypted with AES-GCM on the phone. The key comes from the family code, which never leaves the phones, so the service only stores ciphertext. Requests carry a separate key derived from the code; the service keeps only its hash and refuses any other key.
+- A new or re-joined phone downloads the family's whole history, not just recent entries.
+- Alerts: after a change, a phone sends the next alert times to the service. A Durable Object alarm publishes each one to ntfy.sh when it falls due, retrying for up to 45 minutes.
+- Version 1.2 (Dec 2026) replaced the old design, where the phones published straight to ntfy.sh. ntfy.sh now refuses publishes from web pages, which broke sync and alerts.
+
+## Alert reliability
+
+Without an account, ntfy.sh counts its 250-messages-a-day limit per IP address, and Cloudflare's addresses are shared. Add a free ntfy.sh access token so alerts are counted against your own account: create one at ntfy.sh (Account, Access tokens), then add it to the `milkrun-sync` Worker as a secret named `NTFY_TOKEN`.
 
 ## Limits
 
-- ntfy.sh's free tier allows 250 messages a day per connection. Normal use is roughly 40–80.
 - iPhone notifications follow the ring/silent switch. For a wake-up that rings on silent, use the optional Set alarm button (an iOS Shortcut that creates a Clock alarm).
