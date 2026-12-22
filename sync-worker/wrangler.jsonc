@@ -1,12 +1,17 @@
 {
-  // Deployed as https://milkrun-sync.makingmylifeeasierthroughnonsense.workers.dev
+  // Baby Feed Tracker: site + sync + reminders. Serves https://babyfeedtracker.co.uk (and www, which
+  // redirects) as Workers custom domains, and https://milkrun-sync.makingmylifeeasierthroughnonsense.workers.dev
+  // for the old Milk Run address.
   "name": "milkrun-sync",
   "main": "worker.js",
   "compatibility_date": "2025-09-01",
   "workers_dev": true,
+  "routes": [
+    { "pattern": "babyfeedtracker.co.uk", "custom_domain": true },
+    { "pattern": "www.babyfeedtracker.co.uk", "custom_domain": true }
+  ],
   "durable_objects": {
     "bindings": [{ "name": "FAMILY", "class_name": "Family" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Family"] }]
-  // Optional secret: NTFY_TOKEN (an ntfy.sh access token) if alerts ever hit ntfy's shared-IP limits.
 }

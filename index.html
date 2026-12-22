@@ -8,12 +8,17 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Milk Run">
-<meta name="description" content="Feed and nappy tracker with next-feed alerts.">
+<meta name="apple-mobile-web-app-title" content="Feed Tracker">
+<meta name="description" content="A free baby feed and nappy tracker. See when the next feed is due, get a reminder on your phone, and share the log with your partner. Private and end-to-end encrypted.">
+<meta property="og:title" content="Baby Feed Tracker">
+<meta property="og:description" content="Track feeds and nappies, get a reminder when the next feed is due, and share the log with your partner.">
+<meta property="og:image" content="https://babyfeedtracker.co.uk/icons/icon-512.png">
+<meta property="og:url" content="https://babyfeedtracker.co.uk/">
+<link rel="canonical" href="https://babyfeedtracker.co.uk/">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" type="image/png" href="icons/icon-192.png">
-<title>Milk Run</title>
+<title>Baby Feed Tracker</title>
 <style>
 :root{
   --ink:#1b1633; --ink-2:#241d42; --ink-3:#2f2754; --line:#3d3468;
@@ -140,6 +145,15 @@ a{color:inherit}
 .btn.block{width:100%;min-height:58px;font-size:18px;border-radius:20px}
 .btns{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
 .foot{color:var(--mute);font-size:13.5px;margin:30px 0 8px;text-align:center}
+.ok{color:var(--mint);font-weight:600}
+.invite-code{margin:14px 0 4px;padding:16px 8px;border-radius:20px;border:1.5px dashed var(--line);background:var(--ink);text-align:center;font-size:clamp(21px,7vw,30px);font-weight:800;letter-spacing:.04em;white-space:nowrap;overflow-x:auto;font-variant-numeric:tabular-nums;user-select:all;-webkit-user-select:all}
+.steps{padding-left:22px;margin:12px 0;color:var(--dusk);font-size:15.5px}
+.steps li{margin:0 0 10px}
+.steps b{color:var(--milk)}
+.notice .btn{min-height:38px;margin-top:8px;font-size:15px}
+details.priv{margin:22px 0 0;padding:12px 14px;border-radius:16px;background:var(--ink-2);color:var(--dusk);font-size:15px}
+details.priv summary{cursor:pointer;font-weight:700;color:var(--milk)}
+details.priv p{margin:10px 0 0}
 .sw{position:relative;width:54px;height:32px;flex:none}
 .sw input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
 .sw span{position:absolute;inset:0;border-radius:16px;background:var(--ink-3);border:1.5px solid var(--line);transition:background .15s}
@@ -208,7 +222,7 @@ body.kb #sheet{padding-bottom:12px}
   <header class="top">
     <div class="brand">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M14.6 3.2A9 9 0 1 0 20.8 15 7.2 7.2 0 0 1 14.6 3.2Z"/></svg>
-      <span id="brandName">Milk Run</span>
+      <span id="brandName">Baby Feed Tracker</span>
     </div>
   </header>
   <div id="notices"></div>
@@ -260,14 +274,19 @@ body.kb #sheet{padding-bottom:12px}
 <div id="scrim" data-act="close"></div>
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle"></div>
 <div id="toast" role="status" aria-live="polite"><span id="toastMsg"></span><button id="toastBtn" hidden>Undo</button></div>
-<noscript><p style="padding:24px">Milk Run needs JavaScript turned on.</p></noscript>
+<noscript><p style="padding:24px">Baby Feed Tracker needs JavaScript turned on.</p></noscript>
 
 <script>
 'use strict';
-const VERSION = '1.2.0';
-// Sync and alert service (Cloudflare Worker, source in sync-worker/). ntfy.sh no longer accepts
-// publishes from web pages, so the phones talk to this service and it talks to ntfy.
-const API = 'https://milkrun-sync.makingmylifeeasierthroughnonsense.workers.dev';
+const VERSION = '2.0.0';
+const SITE = 'babyfeedtracker.co.uk';
+const ON_SITE = location.hostname === SITE;
+// The old address (Milk Run on GitHub Pages) keeps working, and offers to move each phone to the site.
+const LEGACY = /\.github\.io$/.test(location.hostname) || (location.hostname === 'localhost' && new URLSearchParams(location.search).has('legacy'));
+// Sync and reminder service (Cloudflare Worker, source in sync-worker/). On the site it is the same
+// origin; elsewhere the same service is reached on workers.dev. Local tests may point it elsewhere.
+const API = ON_SITE ? '' : (location.hostname === 'localhost' && new URLSearchParams(location.search).get('api')) || 'https://milkrun-sync.makingmylifeeasierthroughnonsense.workers.dev';
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const MIN = 6e4, HOUR = 36e5, DAY = 864e5;
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -286,10 +305,14 @@ let S = store.get('state', null) || { v: 1, ev: {}, act: null, actU: 0, cfg: {},
 S.cfg = Object.assign({}, DEFAULT_CFG, S.cfg);
 S.al = S.al || { due: null, nudge: null, u: 0 };
 let L = store.get('local', null) || {};
-L = Object.assign({ dev: rid(8), fam: '', seq: 0, out: {}, cfgDirty: false, alSig: '', dirty: false, synced: 0, err: '', welcomed: false, hideInstall: false }, L);
+L = Object.assign({ dev: rid(8), fam: '', seq: 0, out: {}, cfgDirty: false, alSig: '', dirty: false, synced: 0, err: '', note: '', welcomed: false, hideInstall: false, hidePush: false, hideMove: false, live: false, push: false, pushEp: '', pushAt: 0, vapid: '', hashUsed: '' }, L);
 // Version 1.2 moved sync to the new service: send this phone's whole history there once.
-if (!L.v2) { L.v2 = 1; L.seq = 0; L.out = {}; for (const id in S.ev) L.out[id] = 1; L.cfgDirty = true; L.alSig = ''; L.dirty = true; }
-function save() { store.set('state', S); store.set('local', L); }
+if (!L.v2) { L.v2 = 1; if (L.fam) { L.seq = 0; L.out = {}; for (const id in S.ev) L.out[id] = 1; L.cfgDirty = true; L.alSig = ''; L.dirty = true; } }
+// Version 2: reminders come from the app itself. A phone that already synced keeps syncing; a new
+// visitor stays offline until they log something or join a log.
+if (!L.v3) { L.v3 = 1; L.alSig = ''; L.live = L.live || !!(L.seq || Object.keys(S.ev).length); }
+let erasing = false;   // set while Delete everything runs, so nothing is written back
+function save() { if (erasing) return; store.set('state', S); store.set('local', L); }
 
 /* ---------- formatting ---------- */
 const fmt = {
@@ -363,7 +386,7 @@ function go(to) {
   if (to === 'settings') loadStatus();
 }
 function render() {
-  $('#brandName').textContent = S.cfg.name.trim() || 'Milk Run';
+  $('#brandName').textContent = S.cfg.name.trim() || 'Baby Feed Tracker';
   renderNotices();
   if (view === 'now') renderNow();
   else if (view === 'history') renderHistory();
@@ -376,10 +399,10 @@ const isStandalone = () => navigator.standalone === true || matchMedia('(display
 
 function renderNotices() {
   const out = [];
-  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
-  if (ios && !isStandalone() && !L.hideInstall) out.push(L.joined
-    ? `<div class="notice"><span><b>You've joined.</b> Now tap Share, then <b>Add to Home Screen</b>. If the app opens empty, paste the invite code under Settings, Partner. <button class="btn" style="margin-top:8px;min-height:38px" data-act="copy" data-what="code">Copy invite code</button></span><button class="x" data-act="hideInstall" aria-label="Dismiss">×</button></div>`
-    : `<div class="notice"><span><b>Install it:</b> tap Share, then <b>Add to Home Screen</b>. It opens full screen and works offline.</span><button class="x" data-act="hideInstall" aria-label="Dismiss">×</button></div>`);
+  if (LEGACY && !L.hideMove) out.push(`<div class="notice"><span><b>Milk Run is now Baby Feed Tracker</b>, at ${SITE}, with notifications built in. Your log comes with you.<br><button class="btn" data-act="move">Move this phone</button></span><button class="x" data-act="hideMove" aria-label="Dismiss">×</button></div>`);
+  else if (!LEGACY && IOS && !isStandalone() && !L.hideInstall) out.push(`<div class="notice"><span><b>Install it:</b> tap Share, then <b>Add to Home Screen</b>. It opens full screen, works offline and can send you reminders.</span><button class="x" data-act="hideInstall" aria-label="Dismiss">×</button></div>`);
+  else if (!LEGACY && L.welcomed && S.cfg.alerts && pushState() === 'off' && !L.hidePush) out.push(`<div class="notice"><span><b>Get a reminder when the next feed is due.</b><br><button class="btn" data-act="pushOn">Turn on notifications</button></span><button class="x" data-act="hidePush" aria-label="Dismiss">×</button></div>`);
+  if (L.note) out.push(`<div class="notice"><span>${esc(L.note)}</span><button class="x" data-act="hideNote" aria-label="Dismiss">×</button></div>`);
   if (L.err) out.push(`<div class="notice warn"><span>${esc(L.err)}</span></div>`);
   setHTML($('#notices'), out.join(''));
 }
@@ -417,7 +440,7 @@ function renderNow() {
   } else if (f0) facts.push('<p>No nappies logged yet.</p>');
   if (S.cfg.alarm && due && due > now + MIN) {
     const at = fmt.hm(due - S.cfg.lead * MIN);
-    facts.push(`<a class="alarm" href="shortcuts://run-shortcut?name=${encodeURIComponent('Milk Run Alarm')}&input=text&text=${encodeURIComponent(at)}">${ALARM_ICON}Set iPhone alarm for ${at}</a>`);
+    facts.push(`<a class="alarm" href="shortcuts://run-shortcut?name=${encodeURIComponent('Feed Alarm')}&input=text&text=${encodeURIComponent(at)}">${ALARM_ICON}Set iPhone alarm for ${at}</a>`);
   }
   setHTML($('#facts'), facts.join(''));
   renderDay(now);
@@ -452,7 +475,7 @@ function renderDay(now) {
 }
 
 /* ---------- history ---------- */
-// While sync was broken both phones logged on their own, so the same feed or nappy may be in twice.
+// The same feed or nappy may have been logged on two phones (for example while one was offline).
 function findDupes(evs) {
   const out = new Set(), list = evs.slice().sort((a, b) => a.s - b.s);
   for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length && list[j].s - list[i].s <= 10 * MIN; j++) {
@@ -500,86 +523,106 @@ function renderSettings() {
   <h1 class="page-title">Settings</h1>
   <h2>Baby</h2>
   <div class="row"><label for="cfgName">Name</label><input id="cfgName" class="text" type="text" autocomplete="off" placeholder="Optional" value="${esc(c.name)}" maxlength="24"></div>
-  <p class="note">Shown at the top and in alerts.</p>
+  <p class="note">Shown at the top of the app.</p>
 
   <h2>Timing</h2>
   <div class="row"><span class="lbl">Feed every</span><div class="step"><button data-act="cfgStep" data-k="every" data-d="-15" aria-label="Shorter">−</button><output>${fmt.every(c.every)}</output><button data-act="cfgStep" data-k="every" data-d="15" aria-label="Longer">+</button></div></div>
   <div class="row"><span class="lbl">Nappy check every</span><div class="step"><button data-act="cfgStep" data-k="nappy" data-d="-30" aria-label="Shorter">−</button><output>${fmt.every(c.nappy)}</output><button data-act="cfgStep" data-k="nappy" data-d="30" aria-label="Longer">+</button></div></div>
   <p class="note">The next feed is counted from the time of the last one. Use the gap your midwife or health visitor recommends.</p>
 
-  <h2>Phone alerts</h2>
-  <div class="row"><label for="cfgAlerts">Alert when a feed is due</label><span class="sw"><input id="cfgAlerts" type="checkbox" ${c.alerts ? 'checked' : ''}><span></span></span></div>
-  <h3>Alert me</h3>
+  <h2>Reminders</h2>
+  <div class="row"><label for="cfgAlerts">Remind us when a feed is due</label><span class="sw"><input id="cfgAlerts" type="checkbox" ${c.alerts ? 'checked' : ''}><span></span></span></div>
+  <h3>Remind</h3>
   ${chipset('lead', c.lead, [[0, 'When due'], [10, '10 min before'], [15, '15 min before'], [30, '30 min before']])}
   <h3>If no feed is logged, remind again</h3>
   ${chipset('nudge', c.nudge, [[0, 'Off'], [10, 'After 10 min'], [15, 'After 15 min'], [30, 'After 30 min']])}
-  <p class="note">Alerts arrive through ntfy, a free notifications app. Set it up once on each phone that should get them:</p>
-  <ol>
-    <li>Install <b>ntfy</b> from the <a href="https://apps.apple.com/gb/app/ntfy/id1625396347" target="_blank" rel="noopener">App Store</a>.</li>
-    <li>In ntfy, tap <b>+</b>, paste this topic and tap Subscribe:
-      <div class="code"><output id="alertTopic">${esc(K ? K.at : '…')}</output><button class="btn" data-act="copy" data-what="topic">Copy</button></div></li>
-    <li>Allow notifications, including Time Sensitive ones.</li>
-  </ol>
-  <div class="btns"><button class="btn primary" data-act="testAlert">Send a test alert</button></div>
-  <p class="note" id="alertNote">${alertText()}</p>
-  <p class="note">If you use a Sleep or Do Not Disturb focus at night, add ntfy to its allowed apps so alerts still get through.</p>
+  <div class="syncbox" id="pushBox">${pushDetails()}</div>
+  <div class="btns" id="pushBtns">${pushButtons()}</div>
+  <p class="note">Reminders go to every phone in the log that has notifications on. If you use a Sleep or Do Not Disturb focus at night, allow Feed Tracker in that focus so reminders still get through.</p>
 
-  <h2>Partner</h2>
-  <p class="note">Share Milk Run so both phones show the same feeds and either of you can log. Entries are end-to-end encrypted with your family code; only phones with the code can read them. Both phones must show the same code here.</p>
-  <div class="code"><output id="famCode">${esc(prettyCode(L.fam))}</output><button class="btn" data-act="share">Share invite</button></div>
+  <h2>Sharing</h2>
+  <p class="note">Share the log with your partner, or anyone helping out. You both see the same feeds and either of you can log. Each invite code works once.</p>
+  <div class="btns"><button class="btn primary" data-act="invite">Invite a phone</button></div>
+  <label class="note" for="joinCode" style="display:block">Got an invite code?</label>
+  <div class="code"><input id="joinCode" class="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX" maxlength="40"><button class="btn" data-act="join">Join</button></div>
   <div class="syncbox" id="syncBox">${syncDetails()}</div>
-  <div class="btns"><button class="btn" data-act="syncNow">Sync now</button></div>
-  <div class="field"><label class="note" for="joinCode">Have an invite code from your partner?</label>
-    <div class="code"><input id="joinCode" class="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX"><button class="btn" data-act="paste">Paste</button></div>
-    <button class="btn" data-act="join">Join</button>
-  </div>
+  <div class="btns"><button class="btn" data-act="syncNow">Sync now</button><button class="btn danger" data-act="unshare">Remove other phones</button></div>
 
   <h2>iPhone alarm</h2>
   <div class="row"><label for="cfgAlarm">Show a Set alarm button</label><span class="sw"><input id="cfgAlarm" type="checkbox" ${c.alarm ? 'checked' : ''}><span></span></span></div>
   <p class="note">A notification can be slept through. An alarm in the Clock app rings even when the phone is on silent. One-time setup:</p>
   <ol>
     <li>Open <b>Shortcuts</b>, tap <b>+</b> and add the action <b>Create Alarm</b>.</li>
-    <li>Tap its time, choose <b>Shortcut Input</b>, and set the label to Milk Run.</li>
-    <li>Rename the shortcut to <b>Milk Run Alarm</b> and tap Done.</li>
+    <li>Tap its time, choose <b>Shortcut Input</b>, and set the label to Feed.</li>
+    <li>Rename the shortcut to <b>Feed Alarm</b> and tap Done.</li>
   </ol>
 
   <h2>Your data</h2>
   <div class="btns"><button class="btn" data-act="export" data-fmt="csv">Export CSV</button><button class="btn" data-act="export" data-fmt="json">Back up</button><button class="btn" data-act="restore">Restore</button></div>
-  <div class="btns"><button class="btn danger" data-act="erase">Erase this phone</button></div>
+  <div class="btns"><button class="btn danger" data-act="erase">Delete everything</button></div>
   <input id="restoreFile" type="file" accept="application/json,.json" hidden>
-  <p class="foot">Milk Run ${VERSION}. Entries live on your phones. Not medical advice.</p>`);
+  <details class="priv"><summary>How your log is kept private</summary>
+    <p>Your log is encrypted on your phone before it syncs, with a key only your phones have. The sync service stores it but can\u2019t read it.</p>
+    <p>A phone can only join with an invite code from a phone already in the log. Each code works once and expires after 48 hours. Remove other phones at any time.</p>
+    <p>To send reminders, the service gets their times and wording (for example \u201cFeed time. Last feed at 14:05.\u201d). There are no accounts, ads or trackers.</p>
+  </details>
+  <p class="foot">Baby Feed Tracker ${VERSION}. Not medical advice.</p>`);
 }
-function syncText() { return L.synced ? `Last synced ${Date.now() - L.synced < MIN ? 'just now' : fmt.short(Date.now() - L.synced) + ' ago'}.` : 'Not synced yet.'; }
+function syncText() { return L.synced ? `Last synced ${Date.now() - L.synced < MIN ? 'just now' : fmt.short(Date.now() - L.synced) + ' ago'}.` : (L.live ? 'Not synced yet.' : 'Only on this phone so far.'); }
 function syncDetails() {
   const all = live(), theirs = all.filter(e => e.by && e.by !== L.dev).length, waiting = Object.keys(L.out).length;
-  const lines = [];
-  lines.push(L.err ? `<span class="due">${esc(L.err)}</span>` : esc(syncText()));
-  lines.push(`This phone has ${plural(all.length, 'entry', 'entries')}; ${theirs} came from your partner\u2019s phone.`);
-  if (waiting) lines.push(`${plural(waiting, 'change')} waiting to send.`);
-  if (status && typeof status.entries === 'number' && !theirs) lines.push('Nothing from your partner yet. Open Milk Run on their phone, and check it shows the same code as above.');
+  const lines = [L.err ? `<span class="due">${esc(L.err)}</span>` : esc(syncText())];
+  lines.push(`This phone has ${plural(all.length, 'entry', 'entries')}${theirs ? `; ${theirs} came from other phones` : ''}.`);
+  if (waiting && L.live) lines.push(`${plural(waiting, 'change')} waiting to send.`);
   return lines.map(l => `<p>${l}</p>`).join('');
 }
+function pushDetails() {
+  const st = pushState(), lines = [];
+  if (LEGACY) lines.push(`Notifications are built into the new app at ${SITE}. Tap <b>Move this phone</b> at the top of Home.`);
+  else if (st === 'on') lines.push('<span class="ok">Notifications are on for this phone.</span>');
+  else if (st === 'install') lines.push('On iPhone, add the app to your Home Screen first: tap Share, then <b>Add to Home Screen</b>. Open it from there and turn notifications on.');
+  else if (st === 'blocked') lines.push('<span class="due">Notifications are blocked for this app.</span> Allow them in your phone\u2019s Settings, under Notifications.');
+  else if (st === 'unsupported') lines.push('This browser can\u2019t show notifications. Use Safari on iPhone (added to the Home Screen), or Chrome on Android.');
+  else lines.push('Notifications are off for this phone.');
+  if (status && !status.error && typeof status.notifyPhones === 'number' && !LEGACY) lines.push(status.notifyPhones ? `${plural(status.notifyPhones, 'phone')} in this log ${status.notifyPhones === 1 ? 'gets' : 'get'} reminders.` : 'No phone in this log gets reminders yet.');
+  const a = alertText(); if (a) lines.push(a);
+  return lines.map(l => `<p>${l}</p>`).join('');
+}
+function pushButtons() {
+  if (LEGACY) return '<button class="btn primary" data-act="move">Move this phone</button>';
+  const st = pushState();
+  if (st === 'on') return '<button class="btn" data-act="testAlert">Send a test</button><button class="btn" data-act="pushOff">Turn off on this phone</button>';
+  if (st === 'off') return '<button class="btn primary" data-act="pushOn">Turn on notifications</button>';
+  return '';
+}
 function alertText() {
-  if (!S.cfg.alerts) return 'Alerts are off.';
-  if (!status) return '';
-  if (status.error) return '';
+  if (!S.cfg.alerts) return 'Reminders are off.';
+  if (!status || status.error) return '';
   const parts = [], p = status.plan, last = status.lastAlert;
-  const next = p && p.items.filter(x => !x.sent).sort((a, b) => a.at - b.at)[0];
-  if (next) parts.push(`Next alert at ${fmt.hm(next.at)}.`);
-  if (last && last.ok) parts.push(`Last alert sent at ${fmt.hm(last.sentAt)}.`);
-  else if (last && !last.ok && Date.now() - last.when < 2 * HOUR) parts.push(`<span class="due">ntfy refused the last alert (${esc(last.error.slice(0, 80))}). Milk Run keeps retrying for 45 minutes.</span>`);
+  const next = p && (p.items || []).filter(x => !x.sent).sort((a, b) => a.at - b.at)[0];
+  if (next && status.notifyPhones !== 0) parts.push(`Next reminder at ${fmt.hm(next.at)}.`);
+  if (last && last.ok && last.sent) parts.push(`Last one sent at ${fmt.hm(last.sentAt || last.when)}.`);
+  else if (last && last.ok === false && Date.now() - last.when < 2 * HOUR) parts.push(`<span class="due">The last reminder couldn\u2019t be delivered${last.error ? ` (${esc(String(last.error).slice(0, 60))})` : ''}. Retrying for up to 45 minutes.</span>`);
   return parts.join(' ');
 }
 // Update the changing bits of Settings without rebuilding it, so typing in a field is never interrupted.
 function liveSettings() {
   if (view !== 'settings') return;
   const b = $('#syncBox'); if (b) setHTML(b, syncDetails());
-  const n = $('#alertNote'); if (n) setHTML(n, alertText());
-  const a = $('#alertTopic'); if (a && K) a.textContent = K.at;
+  const n = $('#pushBox'); if (n) setHTML(n, pushDetails());
+  const pb = $('#pushBtns'); if (pb) setHTML(pb, pushButtons());
 }
-function prettyCode(c) { return (c || '').replace(/(.{4})(?=.)/g, '$1-'); }
+// Codes use Crockford base32: no I, L, O or U, and the ones that look alike are read as the same.
 function normCode(s) { return (s || '').toUpperCase().replace(/[IL]/g, '1').replace(/O/g, '0').replace(/[^0-9A-HJKMNP-TV-Z]/g, ''); }
+// Pick the invite code out of pasted text, which may be the whole invite message or link.
+function extractCode(s) {
+  s = String(s || '');
+  const m = s.match(/join=([0-9A-Za-z-]+)/) || s.match(/\b([0-9A-Za-z]{4}-[0-9A-Za-z]{4}-[0-9A-Za-z]{4})\b/);
+  return normCode(m ? m[1] : s);
+}
+const prettyCode = c => (c || '').replace(/(.{4})(?=.)/g, '$1-');
 function newCode() { return b32(crypto.getRandomValues(new Uint8Array(16))).slice(0, 20); }
+function newInviteCode() { return b32(crypto.getRandomValues(new Uint8Array(8))).slice(0, 12); }
 function b32(bytes) { let bits = 0, val = 0, out = ''; for (const b of bytes) { val = (val << 8) | b; bits += 8; while (bits >= 5) { bits -= 5; out += B32[(val >> bits) & 31]; } val &= (1 << bits) - 1; } if (bits) out += B32[(val << (5 - bits)) & 31]; return out; }
 
 /* ---------- sheets ---------- */
@@ -595,6 +638,18 @@ function openSheet(kind, title, saveLabel, body) {
   $('#toast').classList.remove('show');
   sh.scrollTop = 0;
 }
+// A sheet with just a Close button, for invites, moving and confirmations.
+function infoSheet(title, body, closeLabel = 'Close') {
+  const sh = $('#sheet');
+  sh.className = '';
+  sh.innerHTML = `<div class="grab" aria-hidden="true"></div>
+    <div class="sh-head"><button class="sh-cancel" data-act="close">${closeLabel}</button><h2 id="sheetTitle">${title}</h2><span></span></div>
+    <div id="sheetBody">${body}</div>`;
+  document.body.classList.add('sheet-open');
+  $('#toast').classList.remove('show');
+  sh.scrollTop = 0;
+}
+function setSheetBody(html) { const b = $('#sheetBody'); if (b) b.innerHTML = html; }
 function closeSheet() {
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
   document.body.classList.remove('sheet-open'); F = {};
@@ -697,6 +752,9 @@ const ACT = {
   close: () => closeSheet(),
   save: () => saveSheet(),
   hideInstall: () => { L.hideInstall = true; save(); renderNotices(); },
+  hidePush: () => { L.hidePush = true; save(); renderNotices(); },
+  hideMove: () => { L.hideMove = true; save(); renderNotices(); },
+  hideNote: () => { L.note = ''; save(); renderNotices(); },
   amt: el => { $('#amt').value = el.dataset.v; updateScoops(); },
   milk: el => { F.milk = el.dataset.v; el.parentElement.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', String(c === el))); },
   ntype: el => { F.type = el.dataset.v; el.parentElement.querySelectorAll('button').forEach(c => c.setAttribute('aria-pressed', String(c === el))); },
@@ -705,19 +763,32 @@ const ACT = {
   del: el => { if (!F.confirmDel) { F.confirmDel = true; el.textContent = 'Tap again to delete'; return; } const id = F.id; closeSheet(); deleteEvent(id); },
   cfgStep: el => { const k = el.dataset.k, d = Number(el.dataset.d), [lo, hi] = k === 'every' ? [60, 360] : [60, 480]; S.cfg[k] = Math.min(hi, Math.max(lo, S.cfg[k] + d)); cfgChanged(1500); },
   cfgChip: el => { S.cfg[el.dataset.k] = Number(el.dataset.v); cfgChanged(1500); },
-  syncNow: async () => { toast('Syncing…'); await flush(); toast(L.err ? L.err : 'Synced.'); loadStatus(); },
-  copy: async el => { const t = el.dataset.what === 'topic' ? (K && K.at) : prettyCode(L.fam); if (t && await copyText(t)) toast('Copied.'); },
+  syncNow: async () => { if (!L.live) { L.live = true; save(); } toast('Syncing…'); await flush(); toast(L.err ? L.err : 'Synced.'); loadStatus(); },
   testAlert: () => testAlert(),
-  share: () => shareInvite(),
-  paste: async () => { try { $('#joinCode').value = (await navigator.clipboard.readText()).trim(); } catch (e) { toast('Paste it into the box instead.'); } },
-  join: () => joinFamily($('#joinCode').value),
+  pushOn: () => pushOn(),
+  pushOff: () => pushOff(),
+  invite: () => openInvite(),
+  invShare: () => { if (F.code) shareInviteCode(F.code); },
+  invCopy: async () => { if (F.code && await copyText(prettyCode(F.code))) toast('Code copied.'); },
+  join: () => joinWithCode($('#joinCode').value),
+  joinHere: () => { const c = F.code; closeSheet(); joinWithCode(c); },
+  unshare: () => { F = { kind: 'confirm' }; infoSheet('Remove other phones?', `<p class="note">Every other phone stops syncing with this log. They keep what they already have, but see nothing new.</p><p class="note">This phone keeps the whole log under a new key. Invite anyone who should still see it with a new code.</p><div class="actions"><button class="btn danger block" data-act="unshareYes">Remove other phones</button></div>`, 'Cancel'); },
+  unshareYes: () => unshare(),
+  move: () => openMove(),
   export: el => exportData(el.dataset.fmt),
   restore: () => $('#restoreFile').click(),
-  erase: () => { F = {}; const sh = $('#sheet'); sh.className = ''; sh.innerHTML = `<div class="grab"></div><div class="sh-head"><button class="sh-cancel" data-act="close">Cancel</button><h2 id="sheetTitle">Erase this phone?</h2><span></span></div><p class="note">This removes every entry and setting from this phone. Your partner's phone keeps its copy.</p><div class="actions"><button class="btn danger block" data-act="eraseYes">Erase this phone</button></div>`; document.body.classList.add('sheet-open'); },
-  eraseYes: () => { try { Object.keys(localStorage).filter(k => k.startsWith('milkrun.')).forEach(k => localStorage.removeItem(k)); } catch (e) {} location.replace(location.pathname); },
-  welcomeStart: () => { L.welcomed = true; save(); closeSheet(); },
-  welcomeJoin: () => joinFamily($('#welcomeCode').value, true),
-  welcomePaste: async () => { try { $('#welcomeCode').value = (await navigator.clipboard.readText()).trim(); } catch (e) { toast('Paste it into the box instead.'); } },
+  erase: () => { F = { kind: 'confirm' }; infoSheet('Delete everything?', `<p class="note">This deletes the log from this phone and from the sync service, and turns off reminders. It can\u2019t be undone.</p><p class="note">Any phone you shared with keeps its own copy, but stops syncing. To keep a copy yourself, tap Back up first.</p><div class="actions"><button class="btn danger block" data-act="eraseYes">Delete everything</button></div>`, 'Cancel'); },
+  eraseYes: () => eraseAll(),
+  welcomeStart: () => { L.welcomed = true; save(); closeSheet(); render(); },
+  welcomeJoin: () => joinWithCode($('#welcomeCode').value),
+  welcomePaste: async () => {
+    let t = '';
+    try { t = await navigator.clipboard.readText(); } catch (e) { return toast('Press and hold in the box, then tap Paste.'); }
+    const code = extractCode(t);
+    $('#welcomeCode').value = code.length === 12 ? prettyCode(code) : t.trim().slice(0, 40);
+    if (code.length === 12) joinWithCode(code);
+    else toast('That doesn\u2019t look like an invite code.');
+  },
 };
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]'); if (!el) return;
@@ -738,7 +809,11 @@ document.addEventListener('change', e => {
   else if (t.id === 'cfgName') { S.cfg.name = t.value.trim().slice(0, 24); cfgChanged(); }
   else if (t.id === 'restoreFile' && t.files[0]) restoreData(t.files[0]);
 });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); if (e.key === 'Enter' && e.target.id === 'amt') e.target.blur(); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeSheet();
+  if (e.key === 'Enter' && e.target.id === 'amt') e.target.blur();
+  if (e.key === 'Enter' && (e.target.id === 'joinCode' || e.target.id === 'welcomeCode')) { e.preventDefault(); joinWithCode(e.target.value); }
+});
 
 // Swipe right from the left edge on History or Settings goes back Home, like iOS back.
 let sx = null, sy = 0;
@@ -760,10 +835,10 @@ if (window.visualViewport) {
 
 async function copyText(t) {
   try { await navigator.clipboard.writeText(t); return true; }
-  catch (e) { const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (x) {} ta.remove(); if (!ok) toast('Press and hold to copy it.'); return ok; }
+  catch (e) { const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (x) {} ta.remove(); if (!ok) toast('Press and hold the code to copy it.'); return ok; }
 }
 
-/* ---------- crypto + sync (Milk Run sync service, end-to-end encrypted) ---------- */
+/* ---------- crypto + sync (end-to-end encrypted) ---------- */
 const enc = new TextEncoder(), dec = new TextDecoder();
 const sha = async s => new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(s)));
 const hex = u8 => Array.from(u8, x => x.toString(16).padStart(2, '0')).join('');
@@ -771,17 +846,16 @@ const b64u = {
   e: u8 => { let s = ''; for (let i = 0; i < u8.length; i += 8192) s += String.fromCharCode.apply(null, u8.subarray(i, i + 8192)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); },
   d: s => { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); },
 };
-// Everything below comes from the family code: the encryption key, the family's id on the sync
-// service (dt), the key the service checks (a, never the code itself) and the ntfy alert topic (at).
+// Everything below comes from the log's secret, which never leaves the phones: the encryption key,
+// the log's id on the sync service (dt) and the key the service checks (a, never the secret itself).
 async function keys() {
   if (!L.fam) return null;
   if (K && K.fam === L.fam) return K;
-  const raw = await sha('milkrun/key/' + L.fam);
-  const key = await crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
-  K = { fam: L.fam, key, a: hex(await sha('milkrun/auth/' + L.fam)),
-    dt: 'mrd-' + b32(await sha('milkrun/data/' + L.fam)).slice(0, 26).toLowerCase(),
-    at: 'milkrun-' + b32(await sha('milkrun/alert/' + L.fam)).slice(0, 16).toLowerCase() };
-  return K;
+  const fam = L.fam;
+  const key = await crypto.subtle.importKey('raw', await sha('milkrun/key/' + fam), { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+  const k = { fam, key, a: hex(await sha('milkrun/auth/' + fam)), dt: 'mrd-' + b32(await sha('milkrun/data/' + fam)).slice(0, 26).toLowerCase() };
+  if (L.fam === fam) K = k;
+  return k;
 }
 async function zip(u8, inflate) {
   const s = inflate ? new DecompressionStream('deflate') : new CompressionStream('deflate');
@@ -813,23 +887,30 @@ function merge(o) {
   if (o.cfg && (o.cfg.u || 0) > (S.cfg.u || 0)) { S.cfg = Object.assign({}, DEFAULT_CFG, o.cfg); L.cfgDirty = false; ch = true; }
   return ch;
 }
-async function api(path, body) {
-  const k = await keys();
-  const payload = JSON.stringify(Object.assign({ a: k.a }, body));
+async function post(path, body) {
+  const payload = JSON.stringify(body);
   let r;
-  try { r = await fetch(`${API}/v1/f/${k.dt}/${path}`, { method: 'POST', body: payload, cache: 'no-store', keepalive: path !== 'pull' && payload.length < 60000 }); }
+  try { r = await fetch(API + path, { method: 'POST', body: payload, cache: 'no-store', keepalive: !path.endsWith('/pull') && payload.length < 60000 }); }
   catch (e) { throw Object.assign(new Error('network'), { status: 0 }); }
   let j = null; try { j = await r.json(); } catch (e) {}
   if (!r.ok) throw Object.assign(new Error((j && j.error) || `HTTP ${r.status}`), { status: r.status });
   return j;
 }
+async function api(path, body, k) {
+  k = k || await keys();
+  return post(`/v1/f/${k.dt}/${path}`, Object.assign({ a: k.a }, body));
+}
 function netError(e) {
   if (!navigator.onLine || !e || e.status === 0) return navigator.onLine ? 'Couldn\u2019t reach the sync service. Retrying.' : 'Offline. Changes will sync when you\u2019re back online.';
-  if (e.status === 403) return 'This phone\u2019s family code doesn\u2019t match the shared one. Join again from Settings, Partner.';
+  if (e.status === 403) return 'This phone is no longer part of the shared log.';
   return `Sync problem: ${e.message}. Retrying.`;
 }
-// One run at a time; a request made during a run starts one more run after it, so nothing is missed
-// (for example joining a family while the start-up sync is still going).
+function errText(e) {
+  if (!navigator.onLine) return 'You\u2019re offline. Try again when you\u2019re back online.';
+  if (!e || e.status === 0) return 'Couldn\u2019t reach the server. Check your connection and try again.';
+  return e.message;
+}
+// One run at a time; a request made during a run starts one more run after it, so nothing is missed.
 function serial(fn) {
   let running = null, again = false;
   return () => {
@@ -840,39 +921,41 @@ function serial(fn) {
 }
 const pull = serial(doPull);
 async function doPull() {
-  if (!L.fam) return false;
+  if (!L.fam || !L.live) return false;
   const fam = L.fam;
   try {
     const k = await keys();
     let ch = false;
     for (let page = 0; page < 40; page++) {
-      const r = await api('pull', { after: L.seq });
-      if (L.fam !== fam) return false;   // switched family meanwhile: drop this result
-      for (const it of r.items || []) {
-        if (it.d !== L.dev) { try { if (merge(await unseal(it.m, k))) ch = true; } catch (e) {} }
-        if (it.seq > L.seq) L.seq = it.seq;
-      }
+      const r = await api('pull', { after: L.seq }, k);
+      if (L.fam !== fam) return false;   // switched log meanwhile: drop this result
+      if (r.closed) { logClosed(fam); return false; }
+      const batch = [];
+      for (const it of r.items || []) if (it.d !== L.dev) { try { batch.push(await unseal(it.m, k)); } catch (e) {} }
+      if (L.fam !== fam) return false;
+      for (const o of batch) if (merge(o)) ch = true;
+      for (const it of r.items || []) if (it.seq > L.seq) L.seq = it.seq;
       if (!r.more) break;
     }
     if (L.err && !Object.keys(L.out).length) L.err = '';
     L.synced = Date.now(); save();
     if (ch) render(); else { renderNotices(); liveSettings(); }
     return ch;
-  } catch (e) { L.err = netError(e); save(); renderNotices(); liveSettings(); return false; }
+  } catch (e) { if (L.fam === fam) { L.err = netError(e); save(); renderNotices(); liveSettings(); } return false; }
 }
+// Reminder wording is kept plain: the service sees it (but never the log itself).
 function alertPlan() {
   const out = {};
   if (!S.cfg.alerts) return out;
   const due = nextDue(); if (!due) return out;
-  const nm = S.cfg.name.trim(), who = nm ? ` for ${nm}` : '';
   const f = feeds()[0], nd = nappyDue();
-  const lines = [`Last feed at ${fmt.hm(f.s)}${f.b ? ` (${f.b} ml)` : ''}.`];
+  const lines = [`Last feed at ${fmt.hm(f.s)}.`];
   if (nd && nd <= due + 15 * MIN) lines.push('Nappy check due too.');
-  out.due = { at: due - S.cfg.lead * MIN, title: S.cfg.lead ? `Feed due at ${fmt.hm(due)}${who}` : `Feed time${who}`, body: lines.join(' ') };
-  if (S.cfg.nudge) out.nudge = { at: due + S.cfg.nudge * MIN, title: `Feed overdue${who}`, body: `It was due at ${fmt.hm(due)} and no feed has been logged yet.` };
+  out.due = { at: due - S.cfg.lead * MIN, title: S.cfg.lead ? `Feed due at ${fmt.hm(due)}` : 'Feed time', body: lines.join(' ') };
+  if (S.cfg.nudge) out.nudge = { at: due + S.cfg.nudge * MIN, title: 'Feed overdue', body: `It was due at ${fmt.hm(due)} and no feed has been logged yet.` };
   return out;
 }
-// The newest change this phone knows about. The service keeps the alert plan with the highest one.
+// The newest change this phone knows about. The service keeps the reminder plan with the highest one.
 function watermark() { let w = S.cfg.u || 0; for (const e of Object.values(S.ev)) if ((e.u || 0) > w) w = e.u; return w; }
 
 let flushT = null;
@@ -891,52 +974,251 @@ async function doFlush() {
       const ev = ids.map(id => S.ev[id]).filter(Boolean).map(e => Object.assign({}, e, { by: e.by || L.dev }));
       const cfgU = S.cfg.u;
       const m = await seal({ v: 2, d: L.dev, t: Date.now(), ev, cfg: L.cfgDirty ? S.cfg : undefined }, k);
-      await api('push', { d: L.dev, m });
+      await api('push', { d: L.dev, m }, k);
+      if (L.fam !== fam) return;
       for (const [id, u] of sent) { if (S.ev[id] && S.ev[id].u === u) { delete L.out[id]; if (!S.ev[id].by) S.ev[id].by = L.dev; } }
       if (S.cfg.u === cfgU) L.cfgDirty = false;
+      L.live = true;
       save();
     }
-    // 2. Fetch the partner's changes, so the alert plan below is built from everything.
+    if (!L.live) return;
+    // 2. Fetch the other phones' changes, so the reminder plan below is built from everything.
     await doPull();
     if (L.fam !== fam) return;
-    // 3. Hand the next alerts to the service, which sends them through ntfy when they fall due.
+    // 3. Hand the next reminders to the service, which sends them to every phone when they fall due.
     const plan = alertPlan(), now = Date.now();
     const items = ['due', 'nudge'].filter(key => plan[key] && plan[key].at > now + 15000).map(key => Object.assign({ key }, plan[key]));
     const sig = JSON.stringify(items);
-    if (sig !== L.alSig) { await api('alerts', { topic: k.at, w: watermark(), items }); L.alSig = sig; }
+    if (sig !== L.alSig && (L.alSig || items.length)) await api('alerts', { w: watermark(), items }, k);
+    if (L.fam !== fam) return;
+    L.alSig = sig;
     L.dirty = Object.keys(L.out).length > 0 || L.cfgDirty;
     L.err = ''; L.synced = Date.now();
-  } catch (e) { L.err = netError(e); flushSoon(30000); }
-  finally { save(); renderNotices(); liveSettings(); }
+  } catch (e) {
+    if (L.fam !== fam) return;
+    if (e.status === 410) { logClosed(fam); return; }
+    L.err = netError(e); flushSoon(30000);
+  } finally { save(); renderNotices(); liveSettings(); }
 }
-async function testAlert() {
-  toast('Sending a test alert…');
-  try { const k = await keys(); await api('test', { topic: k.at }); toast('Test alert sent. It should arrive in a few seconds.'); }
-  catch (e) { toast(e.status === 502 ? 'ntfy didn\u2019t take the alert. Try again in a minute.' : 'Couldn\u2019t send. Check your connection.'); }
-  loadStatus();
-}
-// Settings shows what the sync service knows, so a pairing or alert problem is visible.
+// Settings shows what the sync service knows, so a sharing or reminder problem is visible.
 let status = null;
 async function loadStatus() {
-  try { status = await api('status', {}); } catch (e) { status = { error: netError(e) }; }
+  if (!L.live) { status = null; liveSettings(); return; }
+  const fam = L.fam;
+  try { const s = await api('status', {}); if (L.fam !== fam) return; if (s.closed) { logClosed(fam); return; } status = s; }
+  catch (e) { status = { error: netError(e) }; }
   liveSettings();
 }
-async function joinFamily(raw, fromWelcome) {
-  const code = normCode(raw);
-  if (code.length !== 20) return toast('That code should be 20 letters and numbers.');
-  if (code === L.fam) { toast('You\u2019re already sharing with this code.'); if (fromWelcome) { L.welcomed = true; save(); closeSheet(); } return; }
-  L.fam = code; K = null; L.welcomed = true; L.seq = 0; L.alSig = ''; status = null;
-  L.out = {}; for (const id in S.ev) L.out[id] = 1;   // bring this phone's entries into the shared family
-  L.dirty = true;
-  save(); closeSheet();
-  toast('Joined. Fetching feeds\u2026');
-  await flush(); render();
+
+/* ---------- sharing ---------- */
+// Moves this phone to another log: one it joined, or a fresh private one.
+function moveTo(fam, { events, cfg }) {
+  L.fam = fam; K = null; L.seq = 0; L.alSig = ''; L.err = ''; status = null;
+  L.out = {}; if (events) for (const id in S.ev) L.out[id] = 1;
+  L.cfgDirty = !!cfg && (S.cfg.u || 0) > 0;
+  L.live = true; L.dirty = true; L.welcomed = true;
+  save(); render();
+  if (L.push && pushSupported()) subscribePush().catch(() => {});
+  flushSoon(50);
 }
-async function shareInvite() {
-  const url = `${location.origin}${location.pathname}#join=${prettyCode(L.fam)}`;
-  const text = `Join our Milk Run so we can both track feeds. Open this link on your iPhone, or paste the code ${prettyCode(L.fam)} in Settings, under Partner.`;
-  if (navigator.share) { try { await navigator.share({ title: 'Milk Run', text, url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
-  if (await copyText(`${text}\n${url}`)) toast('Invite copied. Send it to your partner.');
+// Another phone closed this log (Remove other phones, or Delete everything). This phone keeps what
+// it has and carries on with a private log of its own.
+function logClosed(fam) {
+  if (L.fam !== fam) return;
+  L.note = 'Sharing has stopped: another phone closed the shared log. Everything logged so far is still on this phone, and it carries on as a private log. To share again, ask for a new invite.';
+  moveTo(newCode(), { events: true, cfg: true });
+}
+// Invites: the code never leaves the phones. The service sees a hash of it (the invite id) and the
+// log's secret, encrypted with a key made from the code.
+async function inviteKeys(code) {
+  return { id: hex(await sha('bft/invite-id/' + code)), key: await crypto.subtle.importKey('raw', await sha('bft/invite-key/' + code), { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']) };
+}
+async function createInvite() {
+  const code = newInviteCode(), ik = await inviteKeys(code);
+  await post('/v1/invite/new', { id: ik.id, env: await seal({ f: L.fam }, ik) });
+  if (!L.live) { L.live = true; save(); }
+  return code;
+}
+async function takeInvite(code) {
+  const ik = await inviteKeys(code);
+  const r = await post('/v1/invite/take', { id: ik.id });
+  const o = await unseal(r.env, ik);
+  if (!o || typeof o.f !== 'string' || normCode(o.f).length !== 20) throw Object.assign(new Error('That invite isn\u2019t valid. Ask for a new one.'), { status: 400 });
+  return normCode(o.f);
+}
+let joining = false;
+async function joinWithCode(raw) {
+  const code = extractCode(raw);
+  if (code.length === 20) return toast('That\u2019s an old Milk Run code. Ask for a new invite: Settings, Sharing, Invite a phone.');
+  if (code.length !== 12) return toast('An invite code has 12 letters and numbers, like ABCD-EFGH-JKMN.');
+  if (joining) return;
+  joining = true;
+  toast('Joining\u2026');
+  let fam;
+  try { fam = await takeInvite(code); }
+  catch (e) { return toast(e.status === 404 ? 'That code has been used or has expired. Ask for a new one.' : errText(e)); }
+  finally { joining = false; }
+  L.hashUsed = code;
+  const jc = $('#joinCode'); if (jc) jc.value = '';
+  if (fam === L.fam) { closeSheet(); L.welcomed = true; save(); render(); return toast('This phone is already in that log.'); }
+  const oldK = await keys();
+  if (L.push && L.live && oldK) api('unsub', { d: L.dev }, oldK).catch(() => {});
+  S.cfg.u = 0;   // take the shared log's settings
+  closeSheet();
+  moveTo(fam, { events: true, cfg: false });
+  toast('Joined. Fetching the log\u2026');
+}
+async function openInvite() {
+  F = { kind: 'invite' };
+  infoSheet('Invite a phone', '<p class="note">Making a one-time code\u2026</p>');
+  let code;
+  try { code = await createInvite(); }
+  catch (e) { if (F.kind === 'invite') setSheetBody(`<p class="note due">${esc(errText(e))}</p>`); return; }
+  if (F.kind !== 'invite') return;
+  F.code = code; F.pollUntil = Date.now() + 10 * MIN;
+  setSheetBody(`<p class="note">Send this to the other phone. They open the link, or go to <b>${SITE}</b> and enter the code.</p>
+    <div class="invite-code">${prettyCode(code)}</div>
+    <div class="actions"><button class="btn primary block" data-act="invShare">Send invite</button><button class="btn block" data-act="invCopy">Copy code</button></div>
+    <p class="note" id="invState">The code works once, for 48 hours. Waiting for the other phone to join\u2026</p>`);
+  flushSoon(100);
+  pollInvite(code);
+}
+let inviteT = null;
+async function pollInvite(code) {
+  clearTimeout(inviteT);
+  if (F.code !== code) return;
+  const el = () => $('#invState');
+  try {
+    const r = await post('/v1/invite/check', { id: (await inviteKeys(code)).id });
+    if (F.code !== code) return;
+    if (r.state === 'used') {
+      if (el()) el().innerHTML = F.kind === 'move' ? '<span class="ok">Done: the new app has your log. You can delete this old one.</span>' : '<span class="ok">Joined. The other phone now shares this log.</span>';
+      pull(); return;
+    }
+    if (r.state === 'expired') { if (el()) el().textContent = 'This code has expired. Close this and make a new one.'; return; }
+  } catch (e) {}
+  if (Date.now() > F.pollUntil) { if (el()) el().textContent = 'The code works once, for 48 hours.'; return; }
+  inviteT = setTimeout(() => pollInvite(code), document.hidden ? 10000 : 3000);
+}
+async function shareInviteCode(code) {
+  const pretty = prettyCode(code), url = `https://${SITE}/#join=${pretty}`;
+  const text = `Join my baby feed log on Baby Feed Tracker, so we both see every feed and nappy. Open the link, or go to ${SITE} and enter the code ${pretty}. It works once.`;
+  if (navigator.share) { try { await navigator.share({ title: 'Baby Feed Tracker invite', text, url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  if (await copyText(`${text}\n${url}`)) toast('Invite copied. Send it to the other phone.');
+}
+// On the old Milk Run address: hand this phone's log to the new app with a one-time invite.
+async function openMove() {
+  F = { kind: 'move' };
+  infoSheet('Move to the new app', '<p class="note">Making a one-time code\u2026</p>');
+  let code;
+  // Send this phone's whole log again first, so the new app gets everything even if an earlier sync missed some.
+  for (const id in S.ev) L.out[id] = 1;
+  if ((S.cfg.u || 0) > 0) L.cfgDirty = true;
+  L.live = true; save();
+  try { await flush(); if (L.err) throw Object.assign(new Error(L.err), { status: 1 }); code = await createInvite(); }
+  catch (e) { if (F.kind === 'move') setSheetBody(`<p class="note due">${esc(errText(e))}</p>`); return; }
+  if (F.kind !== 'move') return;
+  F.code = code; F.pollUntil = Date.now() + 30 * MIN;
+  const pretty = prettyCode(code);
+  setSheetBody(`<p class="note">Milk Run is now <b>Baby Feed Tracker</b>. Your whole log comes with you, and reminders arrive as normal notifications.</p>
+    <ol class="steps">
+      <li>Tap <b>Copy code</b> below.</li>
+      <li>Open <b>${SITE}</b> in Safari. <a href="https://${SITE}/#join=${pretty}" target="_blank" rel="noopener">Open it</a></li>
+      <li>Tap Share, then <b>Add to Home Screen</b>.</li>
+      <li>Open <b>Feed Tracker</b> from your Home Screen, tap <b>Paste invite code</b>, then turn on notifications.</li>
+      <li>Delete this old Milk Run app.</li>
+    </ol>
+    <div class="invite-code">${pretty}</div>
+    <div class="actions"><button class="btn primary block" data-act="invCopy">Copy code</button></div>
+    <p class="note" id="invState">The code works once, for 48 hours. Each phone moves with its own code.</p>`);
+  pollInvite(code);
+}
+async function unshare() {
+  closeSheet();
+  const fam = L.fam;
+  if (L.live) {
+    toast('Removing other phones\u2026');
+    try { await pull(); await api('close', {}); }
+    catch (e) { return toast(errText(e)); }
+    if (L.fam !== fam) return;
+  }
+  moveTo(newCode(), { events: true, cfg: true });
+  toast('Done. Only this phone has the log now. Invite anyone who should still see it.');
+}
+async function eraseAll() {
+  closeSheet();
+  toast('Deleting\u2026');
+  if (L.live) {
+    try { await api('close', {}); }
+    catch (e) { if (e.status !== 403) return toast(`Couldn\u2019t delete the log from the sync service. ${errText(e)}`); }
+  }
+  erasing = true; clearTimeout(flushT);
+  try { if (pushSupported()) { const reg = await swReady(); const s = await reg.pushManager.getSubscription(); if (s) await s.unsubscribe(); } } catch (e) {}
+  try { Object.keys(localStorage).filter(k => k.startsWith('milkrun.')).forEach(k => localStorage.removeItem(k)); } catch (e) {}
+  location.replace(location.pathname + location.search);
+}
+
+/* ---------- notifications (Web Push) ---------- */
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+function pushState() {
+  if (!pushSupported()) return IOS && !isStandalone() ? 'install' : 'unsupported';
+  if (Notification.permission === 'denied') return 'blocked';
+  return L.push && Notification.permission === 'granted' ? 'on' : 'off';
+}
+const swReady = () => Promise.race([navigator.serviceWorker.ready, new Promise((_, no) => setTimeout(() => no(new Error('the app is still installing, try again in a moment')), 10000))]);
+let pushKeyP = null;
+function pushKey() {
+  if (!pushKeyP) pushKeyP = fetch(`${API}/v1/push-key`).then(r => { if (!r.ok) throw new Error('no push key'); return r.json(); }).then(j => j.key)
+    .catch(e => { pushKeyP = null; throw Object.assign(new Error('network'), { status: 0 }); });
+  return pushKeyP;
+}
+async function subscribePush() {
+  const [reg, key] = await Promise.all([swReady(), pushKey()]);
+  let sub = await reg.pushManager.getSubscription();
+  if (sub && L.vapid && L.vapid !== key) { try { await sub.unsubscribe(); } catch (e) {} sub = null; }
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u.d(key) });
+  await api('sub', { d: L.dev, sub: sub.toJSON() });
+  L.push = true; L.live = true; L.vapid = key; L.pushEp = sub.endpoint; L.pushAt = Date.now(); save();
+  return sub;
+}
+async function pushOn() {
+  if (!pushSupported()) { go('settings'); return toast(IOS && !isStandalone() ? 'Add the app to your Home Screen first, then turn notifications on there.' : 'This browser can\u2019t show notifications.'); }
+  let perm = Notification.permission;
+  // iPhone only shows the permission prompt in direct response to a tap, so ask before anything else.
+  if (perm === 'default') { try { perm = await Notification.requestPermission(); } catch (e) { perm = Notification.permission; } }
+  if (perm !== 'granted') { render(); return toast(perm === 'denied' ? 'Notifications are blocked. Allow them in your phone\u2019s Settings, under Notifications.' : 'Notifications weren\u2019t turned on.'); }
+  toast('Turning on notifications\u2026');
+  try { await subscribePush(); L.hidePush = true; save(); toast('Notifications are on. You\u2019ll get a reminder when a feed is due.'); }
+  catch (e) { toast(e.status !== undefined ? errText(e) : `Couldn\u2019t turn on notifications: ${e.message || e}.`); }
+  render(); flushSoon(100); loadStatus();
+}
+async function pushOff() {
+  L.push = false; save();
+  try { await api('unsub', { d: L.dev }); } catch (e) {}
+  try { const reg = await swReady(); const s = await reg.pushManager.getSubscription(); if (s) await s.unsubscribe(); } catch (e) {}
+  L.pushEp = ''; save(); render(); loadStatus();
+  toast('Notifications are off on this phone.');
+}
+// Phones can drop or renew a subscription, so check it each time the app opens.
+async function checkPush() {
+  if (!L.push || !pushSupported()) return;
+  if (Notification.permission !== 'granted') { L.push = false; save(); render(); return; }
+  try {
+    const reg = await swReady();
+    const sub = await reg.pushManager.getSubscription();
+    if (!sub || sub.endpoint !== L.pushEp || Date.now() - L.pushAt > 3 * DAY) await subscribePush();
+  } catch (e) {}
+}
+async function testAlert() {
+  toast('Sending a test\u2026');
+  try {
+    const r = await api('test', { d: L.dev });
+    toast(r.push && r.push.sent ? 'Test sent. It should arrive in a few seconds.' : 'The test couldn\u2019t be delivered. Turn notifications off and on again.');
+  } catch (e) {
+    if (e.status === 400) { L.push = false; save(); render(); return toast('Notifications aren\u2019t set up on this phone. Turn them on again.'); }
+    toast(errText(e));
+  }
+  loadStatus();
 }
 
 /* ---------- import/export ---------- */
@@ -948,14 +1230,14 @@ async function shareOrDownload(name, type, content) {
 }
 function exportData(kind) {
   const stamp = new Date().toISOString().slice(0, 10);
-  if (kind === 'json') return shareOrDownload(`milk-run-backup-${stamp}.json`, 'application/json', JSON.stringify({ app: 'milkrun', v: 1, exported: new Date().toISOString(), cfg: S.cfg, ev: Object.values(S.ev) }, null, 1));
+  if (kind === 'json') return shareOrDownload(`baby-feed-tracker-backup-${stamp}.json`, 'application/json', JSON.stringify({ app: 'milkrun', v: 1, exported: new Date().toISOString(), cfg: S.cfg, ev: Object.values(S.ev) }, null, 1));
   const iso = t => `${fmt.date(t)} ${fmt.time(t)}`;
   const rows = [['type', 'time', 'bottle_ml', 'milk', 'wet', 'dirty', 'clean_and_dry', 'breast_left_min', 'breast_right_min']];
   for (const e of live().sort((a, b) => a.s - b.s)) {
     if (e.k === 'n') rows.push(['nappy', iso(e.s), '', '', e.w ? 1 : 0, e.d ? 1 : 0, isDry(e) ? 1 : 0, '', '']);
     else { const br = e.g && e.g.length; rows.push(['feed', iso(e.s), e.b || 0, e.b ? (e.m === 'e' ? 'expressed' : 'formula') : '', '', '', '', br ? Math.round(sideMs(e.g, 'L', e.e) / MIN) : '', br ? Math.round(sideMs(e.g, 'R', e.e) / MIN) : '']); }
   }
-  shareOrDownload(`milk-run-${stamp}.csv`, 'text/csv', rows.map(r => r.join(',')).join('\n'));
+  shareOrDownload(`baby-feed-tracker-${stamp}.csv`, 'text/csv', rows.map(r => r.join(',')).join('\n'));
 }
 async function restoreData(file) {
   try {
@@ -964,39 +1246,52 @@ async function restoreData(file) {
     const now = Date.now(); let n = 0;
     for (const e of o.ev) { if (!e || !e.i || !e.k || !isFinite(e.s)) continue; const c = S.ev[e.i]; if (!c || (e.u || 0) >= (c.u || 0)) { S.ev[e.i] = Object.assign({}, e, { u: Math.max(e.u || 0, now) }); L.out[e.i] = 1; n++; } }
     commit(); toast(`Restored ${plural(n, 'entry', 'entries')}.`);
-  } catch (e) { toast('That file isn’t a Milk Run backup.'); }
+  } catch (e) { toast('That file isn\u2019t a Baby Feed Tracker backup.'); }
 }
 
 /* ---------- boot ---------- */
 function welcome() {
-  F = {};
+  F = { kind: 'welcome' };
   const sh = $('#sheet'); sh.className = '';
-  sh.innerHTML = `<div class="grab"></div><h2 id="sheetTitle" style="font-size:26px;margin:8px 0 2px">Welcome to Milk Run</h2>
-    <p class="note">Log feeds and nappies, see when the next feed is due, and get an alert on your phone.</p>
-    <div class="actions"><button class="btn primary block" data-act="welcomeStart">Start tracking</button></div>
-    <h3>Joining your partner?</h3>
-    <div class="code"><input id="welcomeCode" class="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Invite code"><button class="btn" data-act="welcomePaste">Paste</button></div>
-    <div class="actions" style="margin-top:10px"><button class="btn block" data-act="welcomeJoin">Join</button></div>`;
+  const paste = navigator.clipboard && navigator.clipboard.readText ? '<div class="actions" style="margin-top:0"><button class="btn block" data-act="welcomePaste">Paste invite code</button></div>' : '';
+  sh.innerHTML = `<div class="grab"></div><h2 id="sheetTitle" style="font-size:26px;margin:8px 0 2px">Baby Feed Tracker</h2>
+    <p class="note">Log feeds and nappies, see when the next feed is due, and get a reminder on your phone. Share the log with your partner so you both see the same thing.</p>
+    <div class="actions"><button class="btn primary block" data-act="welcomeStart">Start a new log</button></div>
+    <h3>Joining someone\u2019s log?</h3>
+    ${paste}
+    <div class="code"><input id="welcomeCode" class="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="${paste ? 'Or type the code' : 'Invite code'}" maxlength="40"><button class="btn" data-act="welcomeJoin">Join</button></div>
+    <p class="note">Private by design: the log is encrypted on your phone, and only phones you invite can read it. No account needed.</p>`;
   document.body.classList.add('sheet-open');
+}
+// iPhone keeps Safari and Home Screen apps apart, so an invite opened in Safari is saved for the app.
+function joinInstallSheet(code) {
+  F = { kind: 'joinInstall', code };
+  infoSheet('You\u2019re invited', `<p class="note">Someone shared their baby feed log with you. Install the app first, so it can send you reminders:</p>
+    <ol class="steps"><li>Tap <b>Copy code</b>.</li><li>Tap Share, then <b>Add to Home Screen</b>.</li><li>Open <b>Feed Tracker</b> from your Home Screen and tap <b>Paste invite code</b>.</li></ol>
+    <div class="invite-code">${prettyCode(code)}</div>
+    <div class="actions"><button class="btn primary block" data-act="invCopy">Copy code</button><button class="btn block" data-act="joinHere">Join here in Safari instead</button></div>
+    <p class="note">The code works once, so use it in the app you\u2019ll keep.</p>`);
 }
 function boot() {
   if (!L.fam) { L.fam = newCode(); save(); }
   const m = location.hash.match(/join=([0-9A-Za-z-]+)/);
-  if (m) {
-    if (isStandalone()) history.replaceState(null, '', location.pathname);
-    const code = normCode(m[1]);
-    if (code !== L.fam && code !== L.hashUsed) { L.hashUsed = code; L.joined = true; joinFamily(code, true); }
+  const code = m ? normCode(m[1]) : '';
+  const keepForInstall = IOS && !isStandalone();
+  if (m && !keepForInstall) history.replaceState(null, '', location.pathname + location.search);
+  if (code.length === 12 && code !== L.hashUsed) {
+    if (keepForInstall) joinInstallSheet(code);
+    else { L.hashUsed = code; save(); joinWithCode(code); }
   } else if (!L.welcomed && !live().length) welcome();
-  keys().then(liveSettings);
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   render();
-  pull().then(() => flush());
+  if (pushSupported() && !LEGACY) pushKey().catch(() => {});
+  pull().then(() => flush()).then(checkPush);
 }
 setInterval(() => { if (view === 'now' && !document.hidden) renderNow(); }, 15000);
-setInterval(() => { if (!document.hidden) pull(); }, 20000);
+setInterval(() => { if (!document.hidden && L.live) pull(); }, 30000);
 document.addEventListener('visibilitychange', () => { if (document.hidden) { if (L.dirty) flush(); } else { render(); updateRel(); pull().then(() => flush()); } });
 window.addEventListener('online', () => { pull().then(() => flush()); });
-if ('serviceWorker' in navigator && location.protocol === 'https:') {
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   const hadController = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register('sw.js').catch(() => {});
   // When a new version takes over, reload once so it shows straight away (after any open sheet is closed).

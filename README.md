@@ -1,40 +1,38 @@
-# Milk Run
+# Baby Feed Tracker
 
-A night-friendly feed and nappy tracker for iPhone: log bottle feeds and nappies with exact amounts and times, see when the next feed is due, and get a push alert when it is.
+A free, night-friendly baby feed and nappy tracker: log bottle feeds and nappies with exact amounts and times, see when the next feed is due, get a reminder on your phone, and share the log with your partner.
 
-**Live app:** https://cybersecdigestdaily.github.io/milkrun/
+**Live:** https://babyfeedtracker.co.uk (formerly Milk Run, at https://cybersecdigestdaily.github.io/milkrun/, which still works and offers to move each phone over)
 
 ## Set up a phone
 
-1. Open the link in Safari, tap **Share**, then **Add to Home Screen**. Open Milk Run from the Home Screen.
-2. First phone: tap **Start tracking**. Second phone: open the invite from Settings → Partner → **Share invite** on the first phone, or paste the code on the welcome screen.
-3. Alerts: install **ntfy** from the App Store, tap **+**, paste the topic from Settings → Phone alerts, and subscribe. Allow notifications, including Time Sensitive. Tap **Send a test alert** to check.
+1. Open babyfeedtracker.co.uk. On iPhone, tap **Share**, then **Add to Home Screen**, and open **Feed Tracker** from the Home Screen. On Android, install it from Chrome's menu.
+2. First phone: tap **Start a new log**. To add a phone: Settings → Sharing → **Invite a phone** makes a one-time code. Send it; the other phone opens the link, or taps **Paste invite code** on the welcome screen.
+3. Reminders: tap **Turn on notifications** (on iPhone, in the Home Screen app) and allow them. Settings → Reminders → **Send a test** checks it.
 
 ## What it does
 
 - **Feed:** type the exact amount in ml, or tap a preset. Choose formula or expressed milk, and set the exact date and time. It shows the Kendamil scoop count for multiples of 30 ml.
 - **Nappy:** wet, dirty, wet and dirty, or clean and dry (a check with nothing to change), with an exact date and time.
 - **Home:** the next feed time (last feed + the interval in Settings, default 3 hours), the nappy check due, and the last 24 hours at a glance.
-- **Navigation:** a tab bar for Home, History and Settings. A swipe from the left edge also goes back Home.
-- **History:** tap any entry to change or delete it. Every save can be undone.
+- **Reminders:** a notification when a feed is due (or 10, 15 or 30 minutes before), and another if no feed is logged after it, on every phone in the log that turned notifications on.
+- **Sharing:** invite codes work once and expire after 48 hours. **Remove other phones** cuts every other phone off (they keep what they had); **Delete everything** removes the log from the phone and the service.
+- **History:** tap any entry to change or delete it. Every save can be undone. Export as CSV, back up and restore as JSON.
+
+## How it works
+
+- Single-file web app (`index.html`), no build step and no dependencies. Works offline via `sw.js`, which also shows the reminders.
+- The site and the sync service are one Cloudflare Worker, `milkrun-sync` (source in `sync-worker/`), on babyfeedtracker.co.uk. It serves the app files from this repo's GitHub Pages copy (cached for a minute), so pushing to `main` deploys the app. The Worker itself is deployed separately.
+- Each log has a random 100-bit secret that never leaves the phones. Every change is sent as a batch encrypted with AES-GCM using a key derived from it, so the service only stores ciphertext. Requests carry a separate key derived from the secret; the service keeps only its hash. One SQLite Durable Object per log.
+- Invites: the inviting phone makes a 12-character code (60 bits), and stores the log's secret on the service encrypted with a key derived from the code, under an id that is a hash of the code. The joining phone takes it once; then it's gone. The code itself is never sent.
+- Reminders: after a change, a phone sends the next reminder times and wording (no amounts or names) to the service. A Durable Object alarm sends them as Web Push notifications (VAPID, RFC 8291 encryption) when they fall due, retrying with backoff for up to 45 minutes and dropping subscriptions the push service says are gone. The service's VAPID key pair is generated and kept in a Durable Object.
+- Version 2.0 (Dec 2026) moved to babyfeedtracker.co.uk with built-in notifications and one-time invites. Version 1.2 had moved sync from ntfy.sh, which stopped accepting publishes from web pages, to the Worker. ntfy.sh is no longer used: from Cloudflare's shared addresses it hits ntfy's per-IP daily limit even with a free-account token.
 
 ## Archived: breastfeeding timer
 
 The left/right breastfeeding timer from version 1.0 is removed for now. The full version is preserved at commit [`51b6874`](https://github.com/CyberSecDigestDaily/milkrun/tree/51b68746f66d1a818c391e769501e046ff4eb9ee). Breastfeeds logged with it still show in History, and their side times are kept.
 
-## How it works
-
-- Single-file web app (`index.html`), no build step and no dependencies. Works offline via `sw.js`.
-- Entries live on each phone. Sync and alerts go through a small Cloudflare Worker, `milkrun-sync` (source in `sync-worker/`), with one SQLite Durable Object per family.
-- Every change is sent as a batch encrypted with AES-GCM on the phone. The key comes from the family code, which never leaves the phones, so the service only stores ciphertext. Requests carry a separate key derived from the code; the service keeps only its hash and refuses any other key.
-- A new or re-joined phone downloads the family's whole history, not just recent entries.
-- Alerts: after a change, a phone sends the next alert times to the service. A Durable Object alarm publishes each one to ntfy.sh when it falls due, retrying for up to 45 minutes.
-- Version 1.2 (Dec 2026) replaced the old design, where the phones published straight to ntfy.sh. ntfy.sh now refuses publishes from web pages, which broke sync and alerts.
-
-## Alert reliability
-
-Without an account, ntfy.sh counts its 250-messages-a-day limit per IP address, and Cloudflare's addresses are shared. Add a free ntfy.sh access token so alerts are counted against your own account: create one at ntfy.sh (Account, Access tokens), then add it to the `milkrun-sync` Worker as a secret named `NTFY_TOKEN`.
-
 ## Limits
 
-- iPhone notifications follow the ring/silent switch. For a wake-up that rings on silent, use the optional Set alarm button (an iOS Shortcut that creates a Clock alarm).
+- iPhone shows web-app notifications only for apps added to the Home Screen (iOS 16.4 or later). They follow the ring/silent switch and Focus settings, and can't be Time Sensitive. For a wake-up that rings on silent, use the optional Set alarm button (an iOS Shortcut that creates a Clock alarm).
+- Not medical advice. Use the feed gap your midwife or health visitor recommends.
