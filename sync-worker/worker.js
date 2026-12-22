@@ -314,9 +314,11 @@ const SECURITY = {
   'Strict-Transport-Security': 'max-age=31536000',
 };
 const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', webmanifest: 'application/manifest+json', png: 'image/png', svg: 'image/svg+xml' };
+// iPhone also asks for these at the root when it makes a Home Screen icon.
+const ALIASES = { '/apple-touch-icon.png': '/icons/icon-180.png', '/apple-touch-icon-precomposed.png': '/icons/icon-180.png', '/favicon.ico': '/icons/icon-192.png' };
 async function serveSite(req, url) {
   if (req.method !== 'GET' && req.method !== 'HEAD') return new Response('Method not allowed', { status: 405, headers: SECURITY });
-  let path = url.pathname === '/' ? '/index.html' : url.pathname;
+  let path = url.pathname === '/' ? '/index.html' : ALIASES[url.pathname] || url.pathname;
   if (path === '/robots.txt') return new Response('User-agent: *\nAllow: /\n', { headers: { 'Content-Type': 'text/plain', ...SECURITY } });
   if (!APP_FILES.test(path)) {
     if ((req.headers.get('Accept') || '').includes('text/html')) path = '/index.html';
