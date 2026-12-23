@@ -16,7 +16,8 @@ A free, night-friendly baby feed and nappy tracker: log bottle feeds and nappies
 - **Nappy:** wet, dirty, wet and dirty, or clean and dry (a check with nothing to change), with an exact date and time.
 - **Home:** the next feed time (last feed + the interval in Settings, default 3 hours), the nappy check due, and the last 24 hours at a glance.
 - **Reminders:** a notification when a feed is due (or 10, 15 or 30 minutes before), and another if no feed is logged after it, on every phone in the log that turned notifications on.
-- **Sharing:** invite codes work once and expire after 48 hours. **Remove other phones** cuts every other phone off (they keep what they had); **Delete everything** removes the log from the phone and the service.
+- **Sharing:** invite codes work once and expire after 48 hours. Settings lists every phone in the log by name, and any one of them can be removed without affecting the rest. **Delete everything** asks whether to clear only this phone or the log for everyone.
+- **Account (optional):** create a passkey in any passkey app. Signing in with it brings the log back on a new phone, or after adding the app to the Home Screen again.
 - **History:** tap any entry to change or delete it. Every save can be undone. Export as CSV, back up and restore as JSON.
 
 ## How it works
@@ -24,9 +25,16 @@ A free, night-friendly baby feed and nappy tracker: log bottle feeds and nappies
 - Single-file web app (`index.html`), no build step and no dependencies. Works offline via `sw.js`, which also shows the reminders.
 - The site and the sync service are one Cloudflare Worker, `milkrun-sync` (source in `sync-worker/`), on babyfeedtracker.co.uk. It serves the app files from this repo's GitHub Pages copy (cached for a minute), so pushing to `main` deploys the app. The Worker itself is deployed separately.
 - Each log has a random 100-bit secret that never leaves the phones. Every change is sent as a batch encrypted with AES-GCM using a key derived from it, so the service only stores ciphertext. Requests carry a separate key derived from the secret; the service keeps only its hash. One SQLite Durable Object per log.
+- Phones: each phone registers its own random token, and the service refuses phones that aren't on the log's list, even if they know the log's key. Registering needs an invite's one-time ticket or a signed-in account. Logs made before 3.0 accept phones without a token for 30 days, or until a phone has been removed and every phone left has updated.
+- Sync safety: requests time out, a failed fetch is never reported as synced, the newest change wins even with a wrong clock, and phones compare a digest of what they hold and repair themselves if they differ. A phone that is removed, or whose log is deleted, keeps its entries and asks what to do. It never starts a separate log by itself.
+- Accounts: the passkey's user handle is 32 random bytes. The service gets only a hash of it (the account id). A second hash is the key that encrypts the log's secret, and the service releases that ciphertext only after checking the passkey's signature. This uses the handle rather than the WebAuthn PRF extension because not every passkey app supports PRF, while all of them return the handle. The trade-off: WebAuthn doesn't treat the handle as a secret, so someone who can read the passkey app's records and also gets the service's stored data could open the log.
 - Invites: the inviting phone makes a 12-character code (60 bits), and stores the log's secret on the service encrypted with a key derived from the code, under an id that is a hash of the code. The joining phone takes it once; then it's gone. The code itself is never sent.
 - Reminders: after a change, a phone sends the next reminder times and wording (no amounts or names) to the service. A Durable Object alarm sends them as Web Push notifications (VAPID, RFC 8291 encryption) when they fall due, retrying with backoff for up to 45 minutes and dropping subscriptions the push service says are gone. The service's VAPID key pair is generated and kept in a Durable Object.
-- Version 2.0 (Dec 2026) moved to babyfeedtracker.co.uk with built-in notifications and one-time invites. Version 1.2 had moved sync from ntfy.sh, which stopped accepting publishes from web pages, to the Worker. ntfy.sh is no longer used: from Cloudflare's shared addresses it hits ntfy's per-IP daily limit even with a free-account token.
+- Version 3.0 (Dec 2026) added passkey accounts, the phone list and the sync safety above. Version 2.0 (Dec 2026) moved to babyfeedtracker.co.uk with built-in notifications and one-time invites. Version 1.2 had moved sync from ntfy.sh, which stopped accepting publishes from web pages, to the Worker. ntfy.sh is no longer used: from Cloudflare's shared addresses it hits ntfy's per-IP daily limit even with a free-account token.
+
+## Tests
+
+`tests/e2e.js` runs emulated phones against a local copy of the service; the steps are at the top of the file. Release order: deploy the Worker first (it works with 2.0 phones), then push the app.
 
 ## Archived: breastfeeding timer
 

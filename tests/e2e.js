@@ -1,0 +1,176 @@
+// End-to-end tests on emulated phones: sync, invites, the phone list, removing phones, upgrades from
+// 2.0.2, stuck requests, and passkey accounts (Chromium's virtual passkey app).
+//   1. npx wrangler dev --port 8787 --var DEV:1        (in sync-worker/)
+//   2. OLD=<folder with a 2.0.2 checkout> node tests/e2e.js      (needs playwright)
+const { chromium, devices } = require('playwright');
+const http = require('http'), fs = require('fs'), path = require('path');
+const API = process.env.API || 'http://127.0.0.1:8787';
+const ROOT = path.join(__dirname, '..'), OLD = process.env.OLD;
+const TYPES = { html: 'text/html', js: 'text/javascript', webmanifest: 'application/manifest+json', png: 'image/png', svg: 'image/svg+xml' };
+const APP = `http://localhost:8765/?api=${encodeURIComponent(API)}`;
+let serveOld = false;
+const site = http.createServer((q, a) => {
+  const f = path.join(serveOld ? OLD : ROOT, new URL(q.url, 'http://x').pathname.replace(/\/$/, '/index.html'));
+  if (!fs.existsSync(f)) { a.writeHead(404); return a.end(); }
+  a.writeHead(200, { 'Content-Type': TYPES[f.split('.').pop()] || 'text/plain', 'Cache-Control': 'no-store' }); a.end(fs.readFileSync(f));
+});
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const errors = []; let pass = 0, fail = 0;
+const check = (name, ok, extra) => { ok ? pass++ : fail++; console.log(ok ? 'PASS' : 'FAIL', name, ok || extra === undefined ? '' : JSON.stringify(extra)); };
+async function until(p, fn, arg, ms = 12000) { const t = Date.now(); for (;;) { let v; try { v = await p.evaluate(fn, arg); } catch (e) {} if (v) return v; if (Date.now() - t > ms) return v; await sleep(150); } }
+
+(async () => {
+  await new Promise(r => site.listen(8765, r));
+  const browser = await chromium.launch();
+  async function phone(name, { hash = '', keep } = {}) {
+    const ctx = keep || await browser.newContext({ ...devices['iPhone 14 Pro'], serviceWorkers: 'block' });
+    if (!keep) await ctx.addInitScript(() => Object.defineProperty(navigator, 'standalone', { get: () => true }));
+    const p = await ctx.newPage(); p.ctx = ctx;
+    p.on('pageerror', e => errors.push(`${name}: ${e.message}`));
+    p.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(`${name}: ${m.text()}`); });
+    await p.goto(APP + hash); await sleep(500);
+    p.cdp = await ctx.newCDPSession(p); await p.cdp.send('WebAuthn.enable');
+    p.keys = (await p.cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } })).authenticatorId;
+    return p;
+  }
+  const start = p => p.click('[data-act="welcomeStart"]');
+  const feed = async (p, ml) => { await p.click('.tab[data-to="now"]'); await p.click('.act.feed'); await p.fill('#amt', String(ml)); await p.click('.sh-save'); await p.evaluate(() => flush()); };
+  const info = p => p.evaluate(() => ({ n: live().length, fam: L.fam, err: L.err, stop: L.stop, out: Object.keys(L.out).length, dev: L.dev, acct: !!L.acct, dirty: L.acctDirty }));
+  const phones = async p => { await p.evaluate(() => loadStatus()); return p.evaluate(() => ((status && status.phones) || []).map(x => ({ id: x.id, name: phoneName(x), old: x.old }))); };
+  const sync = async (...ps) => { for (let i = 0; i < 2; i++) for (const p of ps) await p.evaluate(() => flush()); };
+  const settings = p => p.click('.tab[data-to="settings"]');
+  const invite = async p => { await settings(p); await p.click('[data-act="invite"]'); const c = await until(p, () => F.code); await p.click('.sh-cancel'); return c; };
+  const toast = p => p.evaluate(() => document.querySelector('#toastMsg').textContent);
+
+  // --- two phones ---
+  const A = await phone('A'); await start(A); await feed(A, 90); await feed(A, 75);
+  const code = await invite(A);
+  const B = await phone('B'); await B.fill('#welcomeCode', code); await B.click('[data-act="welcomeJoin"]');
+  await until(B, () => document.querySelector('#phoneName'));
+  await B.fill('#phoneName', 'Phoebe\u2019s iPhone'); await B.click('[data-act="nameSave"]'); await sleep(600);
+  await feed(B, 120); await sync(A, B);
+  check('two phones hold the same log', (await info(A)).n === 3 && (await info(B)).n === 3, [await info(A), await info(B)]);
+  let list = await phones(A);
+  check('the list shows exactly two phones, with names', list.length === 2 && list.some(x => x.name === 'Phoebe\u2019s iPhone'), list);
+  const X = await phone('X'); await X.fill('#welcomeCode', code); await X.click('[data-act="welcomeJoin"]'); await sleep(1200);
+  check('a used invite is refused', /used or has expired/.test(await toast(X)) && (await info(X)).n === 0);
+  check('the log\u2019s key alone does not let a new phone in', await X.evaluate(async f => { L.fam = f; K = null; L.live = true; await pull(); return L.stop === 'removed' && !live().length; }, (await info(A)).fam));
+
+  // --- both phones offline, edits on both sides, a slow clock ---
+  await A.ctx.setOffline(true); await B.ctx.setOffline(true);
+  await feed(A, 61); await feed(B, 62);
+  await A.ctx.setOffline(false); await B.ctx.setOffline(false); await sync(A, B, A);
+  check('entries logged offline on both phones merge', (await info(A)).n === 5 && (await info(B)).n === 5);
+  await B.evaluate(() => { const real = Date.now; Date.now = () => real() - 3600e3; deleteEvent(live().find(e => e.b === 61).i); Date.now = real; });
+  await sync(B, A);
+  check('a phone with a slow clock can still delete an entry', (await info(A)).n === 4, await info(A));
+
+  // --- a request that never finishes ---
+  await A.evaluate(() => { const f = window.fetch, st = window.setTimeout; window.__f = f; window.__st = st; window.setTimeout = (fn, ms, ...a) => st(fn, ms === 20000 ? 800 : ms, ...a); window.fetch = (u, o) => new Promise((_, no) => o.signal.addEventListener('abort', () => no(new Error('aborted')))); });
+  await feed(A, 63);
+  check('a stuck request gives up and is reported, not shown as synced', !!(await info(A)).err && (await info(A)).out === 1, await info(A));
+  await A.evaluate(() => { window.fetch = window.__f; window.setTimeout = window.__st; });
+  await sync(A, B);
+  check('sync recovers without a restart', (await info(A)).err === '' && (await info(B)).n === 5, [await info(A), await info(B)]);
+
+  // --- a lost answer to an invite, and phones that drift apart ---
+  const code2 = await invite(A);
+  const C = await phone('C');
+  await C.evaluate(() => { const f = window.fetch; let lost = false; window.fetch = async (u, o) => { const r = await f(u, o); if (String(u).endsWith('/invite/take') && !lost) { lost = true; throw new Error('lost'); } return r; }; });
+  await C.fill('#welcomeCode', code2); await C.click('[data-act="welcomeJoin"]');
+  await until(C, () => document.querySelector('#phoneName') && live().length === 5);
+  check('an invite survives a lost answer', (await info(C)).n === 5, await info(C));
+  await C.click('.sh-cancel');
+  await C.evaluate(() => { const e = live()[0]; delete S.ev[e.i]; save(); });
+  await sync(A, B, C); await sleep(400); await sync(C, A);
+  check('a phone that lost an entry notices and repairs itself', (await info(C)).n === 5, await info(C));
+
+  // --- removing one phone ---
+  await settings(A); await until(A, () => status && status.phones && status.phones.length === 3);
+  const cDev = (await info(C)).dev;
+  await A.click(`[data-act="phoneOut"][data-id="${cDev}"]`); await A.click('[data-act="phoneOutYes"]'); await sleep(600);
+  await feed(C, 99); await feed(A, 64); await sync(A, B, C);
+  const ci = await info(C);
+  check('a removed phone stops, keeps its entries and says so', ci.stop === 'removed' && ci.n === 6 && ci.fam === (await info(A)).fam && await C.isVisible('[data-act="rejoin"]'), ci);
+  check('the other two carry on', (await info(A)).n === 6 && (await info(B)).n === 6 && (await phones(B)).length === 2, [await info(A), await info(B)]);
+  const code3 = await invite(B);
+  await C.click('.tab[data-to="now"]'); await C.click('[data-act="rejoin"]'); await C.fill('#rejoinCode', code3); await C.click('[data-act="rejoinCode"]');
+  await until(C, () => !L.stop && document.querySelector('#phoneName')); await C.click('.sh-cancel'); await sync(C, A);
+  check('it can come back by invite with what it logged meanwhile', (await info(A)).n === 7, await info(A));
+  await settings(C); await C.click('[data-act="erase"]'); await C.click('[data-act="leaveYes"]'); await until(C, () => !live().length, 0, 15000); await sync(A);
+  check('Delete everything, only from this phone, leaves the shared log alone', (await phones(A)).length === 2 && (await info(A)).n === 7 && !(await info(A)).stop && (await info(C)).n === 0, [await phones(A), await info(A), await info(C), await toast(C)]);
+
+  // --- passkeys ---
+  await settings(A); await A.click('[data-act="acctNew"]'); await until(A, () => L.acct && !L.acctDirty);
+  check('creating a passkey account works', (await info(A)).acct && !(await info(A)).dirty, [await info(A), await toast(A)]);
+  const seen = []; A.on('request', q => seen.push(q.postData() || ''));
+  const creds = (await A.cdp.send('WebAuthn.getCredentials', { authenticatorId: A.keys })).credentials;
+  check('one passkey is stored, with its handle', creds.length === 1 && !!creds[0].userHandle);
+  const clone = async p => { for (const c of creds) await p.cdp.send('WebAuthn.addCredential', { authenticatorId: p.keys, credential: c }); };
+  const D = await phone('D'); await clone(D);   // the same person after adding the app again: empty storage, same passkey
+  const sent = []; D.on('request', q => { if (/\/v1\//.test(q.url())) sent.push(q.postData() || ''); });
+  await D.click('[data-act="acctIn"]'); await until(D, () => document.querySelector('#phoneName') && live().length === 7);
+  check('signing in on an empty phone brings the whole log back', (await info(D)).n === 7, [await info(D), await toast(D)]);
+  const h = await D.evaluate(() => L.acct.h), fam = (await info(D)).fam;
+  check('the service never receives the handle or the log secret', sent.length > 3 && !sent.some(x => x.includes(h) || x.includes(fam)) && !sent.some(x => x.includes(creds[0].userHandle)));
+  await D.screenshot({ path: '/tmp/s-name.png' });
+  await D.click(`[data-act="oldPick"][data-id="${(await info(A)).dev}"]`); await D.click('[data-act="nameSave"]'); await sleep(900);
+  list = await phones(B);
+  check('the old copy is replaced: still two phones', list.length === 2 && list.some(x => x.id !== (list.find(y => y.name.startsWith('Phoebe')) || {}).id), list);
+  await sync(A); check('the old copy is told', (await info(A)).stop === 'removed');
+  await feed(D, 88); await sync(D, B); check('the new copy and the partner stay in sync', (await info(B)).n === 8);
+  const Y = await phone('Y'); await Y.click('[data-act="acctIn"]').catch(() => {}); await sleep(1500);
+  check('no passkey, no way in', !(await info(Y)).acct && (await info(Y)).n === 0);
+  const forged = await D.evaluate(async () => { const out = []; for (const b of [{ id: L.acct.id, cred: 'x' }, { id: L.acct.id, tok: 'no' }]) { try { await post(b.tok ? '/v1/acct/info' : '/v1/acct/login', b); out.push('in'); } catch (e) { out.push(e.status); } } return out; });
+  check('forged sign-ins are refused', !forged.includes('in') && forged.every(x => x >= 400 && x < 500), forged);
+  const tamper = await D.evaluate(async () => {
+    const run = async (mut, reuse) => {
+      const ch = reuse || (await post('/v1/acct/challenge', {})).challenge;
+      const c = await navigator.credentials.get({ publicKey: { challenge: b64u.d(ch) } });
+      const b = { id: L.acct.id, cred: ub(c.rawId), challenge: ch, client: ub(c.response.clientDataJSON), auth: ub(c.response.authenticatorData), sig: ub(c.response.signature) };
+      mut(b); try { await post('/v1/acct/login', b); return ['in', ch]; } catch (e) { return [e.status, ch]; }
+    };
+    const good = await run(() => {});
+    const flip = await run(b => { const a = b64u.d(b.auth); a[33] ^= 1; b.auth = b64u.e(a); });
+    const own = b64u.e(new Uint8Array(56)); const made = await run(() => {}, own);
+    const again = await run(() => {}, good[1]);
+    return [good[0], flip[0], made[0], again[0]];
+  });
+  check('changed, made-up and repeated passkey answers are refused', tamper.join() === 'in,403,403,403', tamper);
+  await settings(D); await sleep(500); await D.screenshot({ path: '/tmp/s-settings.png', fullPage: true });
+
+  // --- upgrade from 2.0.2: the live situation, with an old icon still on the list ---
+  if (OLD) {
+    serveOld = true;
+    const P1 = await phone('old1'); await start(P1); await feed(P1, 70); const oc = await invite(P1);
+    const P2 = await phone('old2'); await P2.fill('#welcomeCode', oc); await P2.click('[data-act="welcomeJoin"]'); await sleep(2000);
+    const P3c = await invite(P1); const P3 = await phone('ghost'); await P3.fill('#welcomeCode', P3c); await P3.click('[data-act="welcomeJoin"]'); await sleep(2000);
+    const subFor = (p, x) => p.evaluate(async x => { await api('sub', { d: L.dev, sub: { endpoint: 'https://web.push.apple.com/' + x, keys: { p256dh: 'a', auth: 'b' } } }); }, x);
+    // v2 data as the live service stored it: no phone list yet.
+    await subFor(P1, 'one'); await subFor(P2, 'two'); await subFor(P3, 'ghost');
+    await feed(P2, 71); await feed(P1, 72);
+    serveOld = false;
+    await P1.reload(); await sleep(1500); await sync(P1);
+    check('an updated phone keeps its log', (await info(P1)).n === 3 && !(await info(P1)).stop && !(await info(P1)).err, await info(P1));
+    await P2.evaluate(() => { openFeed(); document.querySelector('#amt').value = '73'; saveSheet(); return flush(); }); await sync(P1);
+    check('a phone still on 2.0.2 keeps syncing with an updated one', (await info(P1)).n === 4, await info(P1));
+    await P2.reload(); await sleep(1500); await sync(P2, P1);
+    const l1 = await phones(P1); console.log('     phones after upgrade:', JSON.stringify(l1));
+    const gid = (await P3.evaluate(() => L.dev));
+    await settings(P1); await P1.evaluate(() => loadStatus()); await P1.screenshot({ path: '/tmp/s-upgrade.png', fullPage: true });
+    await P1.evaluate(id => api('remove', { id }), gid);
+    await sync(P1, P2);
+    check('removing the old icon leaves two phones that still sync', (await phones(P1)).length === 2 && (await info(P2)).n === 4 && !(await info(P2)).stop, await phones(P1));
+    await P3.reload(); await sleep(1500);
+    check('the old icon stops and keeps its entries', (await info(P3)).stop === 'removed' && (await info(P3)).n >= 1, await info(P3));
+  }
+
+  // --- everyone out ---
+  await settings(D); await until(D, () => others().length === 1); await D.click('[data-act="erase"]'); await D.click('[data-act="eraseYes"]'); await sleep(2000); await sync(B);
+  check('deleting for everyone stops the partner\u2019s phone without losing her copy or starting a separate log', (await info(B)).stop === 'closed' && (await info(B)).n === 8, await info(B));
+  const E = await phone('E'); await clone(E); await E.click('[data-act="acctIn"]'); await sleep(1500);
+  check('the deleted account is gone', /no longer exists/.test(await toast(E)), await toast(E));
+
+  console.log(`\n${pass} passed, ${fail} failed; page errors: ${errors.length ? errors.join('\n') : 'none'}`);
+  await browser.close(); site.close(); process.exit(fail || errors.length ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(2); });
