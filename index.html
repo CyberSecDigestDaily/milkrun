@@ -169,6 +169,10 @@ details.priv p{margin:10px 0 0}
 .chip[aria-pressed="true"]{background:var(--c);border-color:var(--c);color:var(--ink)}
 .chips.butter .chip{--c:var(--butter)}
 
+.phone{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid color-mix(in srgb,var(--line) 55%,transparent)}
+.phone b{display:block;font-weight:600}
+.phone span{display:block;color:var(--dusk);font-size:14.5px}
+
 /* sheet */
 #scrim{position:fixed;inset:0;background:rgb(10 7 26 / .62);opacity:0;pointer-events:none;transition:opacity .2s;z-index:20}
 #sheet{position:fixed;left:0;right:0;bottom:0;z-index:21;max-width:520px;margin:0 auto;max-height:92vh;max-height:92dvh;overflow:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;
@@ -278,7 +282,7 @@ body.kb #sheet{padding-bottom:12px}
 
 <script>
 'use strict';
-const VERSION = '2.0.2';
+const VERSION = '3.0.0';
 const SITE = 'babyfeedtracker.co.uk';
 const ON_SITE = location.hostname === SITE;
 // The old address (Milk Run on GitHub Pages) keeps working, and offers to move each phone to the site.
@@ -298,21 +302,22 @@ const ALARM_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" s
 /* ---------- storage ---------- */
 const store = {
   get(k, d) { try { const v = localStorage.getItem('milkrun.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
-  set(k, v) { try { localStorage.setItem('milkrun.' + k, JSON.stringify(v)); } catch (e) {} },
+  set(k, v) { try { localStorage.setItem('milkrun.' + k, JSON.stringify(v)); return true; } catch (e) { return false; } },
 };
+let saveFailed = false;
 const DEFAULT_CFG = { name: '', every: 180, nappy: 180, alerts: true, lead: 0, nudge: 15, alarm: false, u: 0 };
 let S = store.get('state', null) || { v: 1, ev: {}, act: null, actU: 0, cfg: {}, al: { due: null, nudge: null, u: 0 } };
 S.cfg = Object.assign({}, DEFAULT_CFG, S.cfg);
 S.al = S.al || { due: null, nudge: null, u: 0 };
 let L = store.get('local', null) || {};
-L = Object.assign({ dev: rid(8), fam: '', seq: 0, out: {}, cfgDirty: false, alSig: '', dirty: false, synced: 0, err: '', note: '', welcomed: false, hideInstall: false, hidePush: false, hideMove: false, live: false, push: false, pushEp: '', pushAt: 0, vapid: '', hashUsed: '' }, L);
+L = Object.assign({ dev: rid(8), fam: '', seq: 0, out: {}, cfgDirty: false, alSig: '', dirty: false, synced: 0, err: '', note: '', welcomed: false, hideInstall: false, hidePush: false, hideMove: false, live: false, push: false, pushEp: '', pushAt: 0, vapid: '', hashUsed: '', tok: '', enr: '', ticket: '', name: '', stop: '', acct: null, acctDirty: false, acctH: '', hideAcct: false, healAt: 0, bad: 0 }, L);
 // Version 1.2 moved sync to the new service: send this phone's whole history there once.
 if (!L.v2) { L.v2 = 1; if (L.fam) { L.seq = 0; L.out = {}; for (const id in S.ev) L.out[id] = 1; L.cfgDirty = true; L.alSig = ''; L.dirty = true; } }
 // Version 2: reminders come from the app itself. A phone that already synced keeps syncing; a new
 // visitor stays offline until they log something or join a log.
 if (!L.v3) { L.v3 = 1; L.alSig = ''; L.live = L.live || !!(L.seq || Object.keys(S.ev).length); }
 let erasing = false;   // set while Delete everything runs, so nothing is written back
-function save() { if (erasing) return; store.set('state', S); store.set('local', L); }
+function save() { if (erasing) return; saveFailed = !(store.set('state', S) & store.set('local', L)); }
 
 /* ---------- formatting ---------- */
 const fmt = {
@@ -358,7 +363,10 @@ function nappyText(n) { return isDry(n) ? 'Clean and dry' : n.w && n.d ? 'Wet an
 /* ---------- commits ---------- */
 function commit(wait = 250) { S.u = Date.now(); L.dirty = true; save(); render(); flushSoon(wait); }
 // Every local change goes through here: it is stamped and queued for the partner's phone.
-function setEv(e) { e.u = Date.now(); e.by = L.dev; S.ev[e.i] = e; L.out[e.i] = 1; }
+// The stamp always moves past the version it replaces, so a phone whose clock is slow can still edit
+// or delete an entry logged on a phone whose clock is fast.
+const stamp = old => Math.max(Date.now(), ((old && old.u) || 0) + 1);
+function setEv(e) { e.u = stamp(S.ev[e.i]); e.by = L.dev; S.ev[e.i] = e; L.out[e.i] = 1; }
 function putEvent(e, msg, prev) {
   setEv(e); commit();
   const due = e.k === 'f' && feeds()[0] && feeds()[0].i === e.i ? nextDue() : null;
@@ -372,7 +380,7 @@ function deleteEvent(id) {
   setEv(Object.assign({}, old, { x: 1 })); commit();
   toast(old.k === 'n' ? 'Nappy deleted.' : 'Feed deleted.', () => { setEv(Object.assign({}, old, { x: 0 })); commit(); });
 }
-function cfgChanged(wait) { S.cfg.u = Date.now(); L.cfgDirty = true; commit(wait); }
+function cfgChanged(wait) { S.cfg.u = stamp(S.cfg); L.cfgDirty = true; commit(wait); }
 
 /* ---------- views ---------- */
 let view = 'now';
@@ -383,7 +391,7 @@ function go(to) {
   for (const t of document.querySelectorAll('.tab')) { if (t.dataset.to === to) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current'); }
   window.scrollTo(0, 0);
   render();
-  if (to === 'settings') loadStatus();
+  if (to === 'settings') { loadStatus(); if (passkeys && !LEGACY) challenge().catch(() => {}); }
 }
 function render() {
   $('#brandName').textContent = S.cfg.name.trim() || 'Baby Feed Tracker';
@@ -402,6 +410,9 @@ function renderNotices() {
   if (LEGACY && !L.hideMove) out.push(`<div class="notice"><span><b>Milk Run is now Baby Feed Tracker</b>, at ${SITE}, with notifications built in. Your log comes with you.<br><button class="btn" data-act="move">Move this phone</button></span><button class="x" data-act="hideMove" aria-label="Dismiss">×</button></div>`);
   else if (!LEGACY && IOS && !isStandalone() && !L.hideInstall) out.push(`<div class="notice"><span><b>Install it:</b> tap Share, then <b>Add to Home Screen</b>. It opens full screen, works offline and can send you reminders.</span><button class="x" data-act="hideInstall" aria-label="Dismiss">×</button></div>`);
   else if (!LEGACY && L.welcomed && S.cfg.alerts && pushState() === 'off' && !L.hidePush) out.push(`<div class="notice"><span><b>Get a reminder when the next feed is due.</b><br><button class="btn" data-act="pushOn">Turn on notifications</button></span><button class="x" data-act="hidePush" aria-label="Dismiss">×</button></div>`);
+  else if (!LEGACY && passkeys && L.welcomed && !L.acct && !L.stop && !L.hideAcct && live().length) out.push(`<div class="notice"><span><b>Keep your log safe with a passkey.</b> Sign in on any phone, or after adding the app again, and your log comes back.<br><button class="btn" data-act="acctNew">Create a passkey</button></span><button class="x" data-act="hideAcct" aria-label="Dismiss">×</button></div>`);
+  if (saveFailed) out.push('<div class="notice warn"><span>This phone couldn\u2019t save the last change: its storage is full or blocked. Free up some space, then log it again.</span></div>');
+  if (L.stop) out.push(`<div class="notice"><span><b>${L.stop === 'closed' ? 'The shared log was deleted on another phone.' : 'This phone is no longer in the shared log.'}</b> It has stopped syncing. Everything logged is still here, and you can keep logging.<br><button class="btn" data-act="rejoin">Start syncing again</button></span></div>`);
   if (L.note) out.push(`<div class="notice"><span>${esc(L.note)}</span><button class="x" data-act="hideNote" aria-label="Dismiss">×</button></div>`);
   if (L.err) out.push(`<div class="notice warn"><span>${esc(L.err)}</span></div>`);
   setHTML($('#notices'), out.join(''));
@@ -540,13 +551,16 @@ function renderSettings() {
   <div class="btns" id="pushBtns">${pushButtons()}</div>
   <p class="note">Reminders go to every phone in the log that has notifications on. If you use a Sleep or Do Not Disturb focus at night, allow Feed Tracker in that focus so reminders still get through.</p>
 
+  ${acctSection()}
   <h2>Sharing</h2>
   <p class="note">Share the log with your partner, or anyone helping out. You both see the same feeds and either of you can log. Each invite code works once.</p>
   <div class="btns"><button class="btn primary" data-act="invite">Invite a phone</button></div>
   <label class="note" for="joinCode" style="display:block">Got an invite code?</label>
   <div class="code"><input id="joinCode" class="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX" maxlength="40">${navigator.clipboard && navigator.clipboard.readText ? '<button class="btn" data-act="pasteJoin">Paste</button>' : ''}<button class="btn" data-act="join">Join</button></div>
   <div class="syncbox" id="syncBox">${syncDetails()}</div>
-  <div class="btns"><button class="btn" data-act="syncNow">Sync now</button><button class="btn danger" data-act="unshare">Remove other phones</button></div>
+  <div class="btns"><button class="btn" data-act="syncNow">Sync now</button></div>
+  <h3>Phones in this log</h3>
+  <div id="phoneBox">${phoneList()}</div>
 
   <h2>iPhone alarm</h2>
   <div class="row"><label for="cfgAlarm">Show a Set alarm button</label><span class="sw"><input id="cfgAlarm" type="checkbox" ${c.alarm ? 'checked' : ''}><span></span></span></div>
@@ -563,16 +577,38 @@ function renderSettings() {
   <input id="restoreFile" type="file" accept="application/json,.json" hidden>
   <details class="priv"><summary>How your log is kept private</summary>
     <p>Your log is encrypted on your phone before it syncs, with a key only your phones have. The sync service stores it but can\u2019t read it.</p>
-    <p>A phone can only join with an invite code from a phone already in the log. Each code works once and expires after 48 hours. Remove other phones at any time.</p>
-    <p>To send reminders, the service gets their times and wording (for example \u201cFeed time. Last feed at 14:05.\u201d). There are no accounts, ads or trackers.</p>
+    <p>A phone can only join with an invite code from a phone already in the log. Each code works once and expires after 48 hours. Each phone has its own access, so you can remove one at any time without affecting the others.</p>
+    <p>A passkey account is optional. Your passkey app keeps the key that unlocks your log. The service never receives that key, so it still can\u2019t read anything. It stores no name or email address.</p>
+    <p>To send reminders, the service gets their times and wording (for example \u201cFeed time. Last feed at 14:05.\u201d). There are no ads or trackers.</p>
   </details>
   <p class="foot">Baby Feed Tracker ${VERSION}. Not medical advice.</p>`);
+}
+// Without an account section on the old address: passkeys belong to the new site.
+function acctSection() {
+  if (LEGACY || !passkeys) return '';
+  return `<h2>Account</h2>` + (L.acct
+    ? `<div class="syncbox"><p><span class="ok">Signed in with a passkey.</span></p><p>Lost your phone or added the app again? Tap <b>Sign in with a passkey</b> and your log comes back.</p></div>
+  <div class="btns"><button class="btn" data-act="acctAdd">Add another passkey</button><button class="btn" data-act="acctOut">Sign out</button></div>`
+    : `<p class="note">Get your log back on any phone, or after adding the app again. Works with Proton Pass, Apple Passwords, Google, 1Password, Bitwarden and any other passkey app. No email or password.</p>
+  <div class="btns"><button class="btn primary" data-act="acctNew">Create a passkey</button><button class="btn" data-act="acctIn">Sign in</button></div>`);
+}
+let names = {};   // phone id -> its name, decrypted
+const ago = t => Date.now() - t < 2 * MIN ? 'active now' : `active ${fmt.short(Date.now() - t).replace(/^(\d{2,})h.*/, (m, h) => h >= 48 ? `${Math.floor(h / 24)} days` : m)} ago`;
+const phoneName = p => names[p.id] || (p.old ? 'Phone on an older version' : 'Phone');
+const others = () => ((status && status.phones) || []).filter(p => p.id !== L.dev);
+function phoneList() {
+  if (L.stop) return '<p class="note">Not syncing.</p>';
+  if (!status || !status.phones) return `<p class="note">${L.live && !(status && status.error) ? 'Loading\u2026' : status && status.error ? esc(status.error) : 'Only this phone.'}</p>`;
+  const row = p => { const me = p.id === L.dev;
+    return `<div class="phone"><div><b>${esc(phoneName(p))}</b><span>${me ? 'This phone' : esc(cap(ago(p.seen)))}${p.push ? ', gets reminders' : ', no reminders'}</span>${p.old ? '<span>Hasn\u2019t opened the new version yet. If you don\u2019t recognise it, it\u2019s probably an old Home Screen icon.</span>' : ''}</div>${me ? '<button class="btn sm" data-act="nameMe">Rename</button>' : `<button class="btn sm danger" data-act="phoneOut" data-id="${esc(p.id)}">Remove</button>`}</div>`; };
+  return status.phones.slice().sort((a, b) => (b.id === L.dev) - (a.id === L.dev) || b.seen - a.seen).map(row).join('');
 }
 function syncText() { return L.synced ? `Last synced ${Date.now() - L.synced < MIN ? 'just now' : fmt.short(Date.now() - L.synced) + ' ago'}.` : (L.live ? 'Not synced yet.' : 'Only on this phone so far.'); }
 function syncDetails() {
   const all = live(), theirs = all.filter(e => e.by && e.by !== L.dev).length, waiting = Object.keys(L.out).length;
   const lines = [L.err ? `<span class="due">${esc(L.err)}</span>` : esc(syncText())];
   lines.push(`This phone has ${plural(all.length, 'entry', 'entries')}${theirs ? `; ${theirs} came from other phones` : ''}.`);
+  if (L.bad) lines.push(`${plural(L.bad, 'update')} from another phone couldn\u2019t be read.`);
   if (waiting && L.live) lines.push(`${plural(waiting, 'change')} waiting to send.`);
   return lines.map(l => `<p>${l}</p>`).join('');
 }
@@ -610,6 +646,7 @@ function liveSettings() {
   if (view !== 'settings') return;
   const b = $('#syncBox'); if (b) setHTML(b, syncDetails());
   const n = $('#pushBox'); if (n) setHTML(n, pushDetails());
+  const ph = $('#phoneBox'); if (ph) setHTML(ph, phoneList());
   const pb = $('#pushBtns'); if (pb) setHTML(pb, pushButtons());
 }
 // Codes use Crockford base32: no I, L, O or U, and the ones that look alike are read as the same.
@@ -772,12 +809,28 @@ const ACT = {
   invCopy: async () => { if (F.code && await copyText(prettyCode(F.code))) toast('Code copied.'); },
   join: () => joinWithCode($('#joinCode').value),
   joinHere: () => { const c = F.code; closeSheet(); joinWithCode(c); },
-  unshare: () => { F = { kind: 'confirm' }; infoSheet('Remove other phones?', `<p class="note">Every other phone stops syncing with this log. They keep what they already have, but see nothing new.</p><p class="note">This phone keeps the whole log under a new key. Invite anyone who should still see it with a new code.</p><div class="actions"><button class="btn danger block" data-act="unshareYes">Remove other phones</button></div>`, 'Cancel'); },
-  unshareYes: () => unshare(),
+  hideAcct: () => { L.hideAcct = true; save(); renderNotices(); },
+  acctNew: () => acctNew(),
+  acctIn: () => acctIn(),
+  acctAdd: () => acctAdd(),
+  acctOut: () => acctOut(),
+  rejoin: () => openRejoin(),
+  rejoinCode: () => joinWithCode($('#rejoinCode').value),
+  keepPrivate: () => { closeSheet(); moveTo(newCode(), { events: true, cfg: true }); toast('This phone now has its own private log.'); },
+  nameMe: () => openPhoneSheet(false),
+  nameSave: () => savePhoneSheet(),
+  oldPick: el => { F.old = F.old === el.dataset.id ? '' : el.dataset.id; document.querySelectorAll('#sheet [data-act="oldPick"]').forEach(c => c.setAttribute('aria-pressed', String(c.dataset.id === F.old))); },
+  phoneOut: el => { const p = others().find(x => x.id === el.dataset.id); if (!p) return; F = { kind: 'confirm', id: p.id };
+    infoSheet('Remove this phone?', `<p class="note"><b>${esc(phoneName(p))}</b>, ${esc(ago(p.seen))}.</p><p class="note">It stops syncing and stops getting reminders. It keeps the entries it already has. Your other phones carry on as normal.${p.acct ? ' If its passkey account isn\u2019t in use on another phone here, that account loses access too.' : ''}</p><div class="actions"><button class="btn danger block" data-act="phoneOutYes">Remove phone</button></div>`, 'Cancel'); },
+  phoneOutYes: async () => { const id = F.id; closeSheet(); try { await api('remove', { id }); toast('Phone removed.'); } catch (e) { toast(errText(e)); } loadStatus(); },
   move: () => openMove(),
   export: el => exportData(el.dataset.fmt),
   restore: () => $('#restoreFile').click(),
-  erase: () => { F = { kind: 'confirm' }; infoSheet('Delete everything?', `<p class="note">This deletes the log from this phone and from the sync service, and turns off reminders. It can\u2019t be undone.</p><p class="note">Any phone you shared with keeps its own copy, but stops syncing. To keep a copy yourself, tap Back up first.</p><div class="actions"><button class="btn danger block" data-act="eraseYes">Delete everything</button></div>`, 'Cancel'); },
+  erase: () => { const n = L.live && !L.stop ? others().length : 0; F = { kind: 'confirm' };
+    infoSheet('Delete everything?', n
+      ? `<p class="note">This log is shared with ${plural(n, 'other phone')}. If you\u2019re only clearing out this phone or an old icon, choose the first option.</p><div class="actions"><button class="btn primary block" data-act="leaveYes">Only from this phone</button><button class="btn danger block" data-act="eraseYes">For everyone, on every phone</button></div><p class="note">Deleting for everyone also deletes your account and can\u2019t be undone. Other phones keep the entries they have, but stop syncing.</p>`
+      : `<p class="note">This deletes the log from this phone and from the sync service${L.acct ? ', deletes your account' : ''} and turns off reminders. It can\u2019t be undone.</p><p class="note">To keep a copy, tap Back up first.</p><div class="actions"><button class="btn danger block" data-act="eraseYes">Delete everything</button></div>`, 'Cancel'); },
+  leaveYes: () => eraseAll(true),
   eraseYes: () => eraseAll(),
   welcomeStart: () => { L.welcomed = true; save(); closeSheet(); render(); },
   welcomeJoin: () => joinWithCode($('#welcomeCode').value),
@@ -806,7 +859,7 @@ document.addEventListener('change', e => {
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') closeSheet();
   if (e.key === 'Enter' && e.target.id === 'amt') e.target.blur();
-  if (e.key === 'Enter' && (e.target.id === 'joinCode' || e.target.id === 'welcomeCode')) { e.preventDefault(); joinWithCode(e.target.value); }
+  if (e.key === 'Enter' && (e.target.id === 'joinCode' || e.target.id === 'welcomeCode' || e.target.id === 'rejoinCode')) { e.preventDefault(); joinWithCode(e.target.value); }
 });
 
 // Swipe right from the left edge on History or Settings goes back Home, like iOS back.
@@ -879,29 +932,68 @@ async function unseal(str, k) {
   if (h[3] === 'z') data = await zip(data, true);
   return JSON.parse(dec.decode(data));
 }
+const canon = e => JSON.stringify(Object.keys(e).filter(k => k !== 'by').sort().map(k => [k, e[k]]));
 // Newest change wins, entry by entry.
 function merge(o) {
   let ch = false;
   for (const e of o.ev || []) {
     if (!e || !e.i || !e.k) continue;
     const c = S.ev[e.i];
-    if (!c || (e.u || 0) > (c.u || 0)) { S.ev[e.i] = e; delete L.out[e.i]; ch = true; }
+    // Two versions with the same stamp: every phone picks the same one.
+    if (!c || (e.u || 0) > (c.u || 0) || ((e.u || 0) === (c.u || 0) && canon(e) > canon(c))) { S.ev[e.i] = e; delete L.out[e.i]; ch = true; }
   }
   if (o.cfg && (o.cfg.u || 0) > (S.cfg.u || 0)) { S.cfg = Object.assign({}, DEFAULT_CFG, o.cfg); L.cfgDirty = false; ch = true; }
   return ch;
 }
+// Every request has a time limit. iPhone can suspend the app halfway through one and never finish it,
+// and sync runs one at a time, so a single stuck request would otherwise stop it until a restart.
 async function post(path, body) {
-  const payload = JSON.stringify(body);
-  let r;
-  try { r = await fetch(API + path, { method: 'POST', body: payload, cache: 'no-store', keepalive: !path.endsWith('/pull') && payload.length < 60000 }); }
-  catch (e) { throw Object.assign(new Error('network'), { status: 0 }); }
-  let j = null; try { j = await r.json(); } catch (e) {}
-  if (!r.ok) throw Object.assign(new Error((j && j.error) || `HTTP ${r.status}`), { status: r.status });
-  return j;
+  const payload = JSON.stringify(body), ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), payload.length > 200000 ? 60000 : 20000);
+  try {
+    let r, j = null;
+    try {
+      r = await fetch(API + path, { method: 'POST', body: payload, cache: 'no-store', signal: ctl.signal, keepalive: !path.endsWith('/pull') && payload.length < 60000 });
+      const text = await r.text();
+      try { j = JSON.parse(text); } catch (e) {}
+    } catch (e) { throw Object.assign(new Error('network'), { status: 0 }); }
+    if (!r.ok) throw Object.assign(new Error((j && j.error) || `HTTP ${r.status}`), { status: r.status, code: (j && j.code) || '' });
+    if (!j) throw Object.assign(new Error('network'), { status: 0 });   // a Wi-Fi login page, not the service
+    return j;
+  } finally { clearTimeout(timer); }
+}
+const rhex = n => hex(crypto.getRandomValues(new Uint8Array(n)));
+const deviceKind = () => /iPad/.test(navigator.userAgent) ? 'iPad' : IOS ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Android phone' : 'Computer';
+// Registers this phone with its log, once per log. It proves it may join with the ticket from an
+// invite, or with the signed-in account.
+let enrolling = null;
+function enrol(k) {
+  if (!enrolling || enrolling.fam !== k.fam) { const p = enrolling = (async () => {
+    if (!L.tok) { L.tok = rhex(32); save(); }
+    const r = await post(`/v1/f/${k.dt}/enrol`, { a: k.a, d: L.dev, k: L.tok, n: await seal({ n: L.name || deviceKind() }, k), ticket: L.ticket || undefined, acct: L.acct ? { id: L.acct.id, tok: L.acct.tok } : undefined });
+    if (r.closed) throw Object.assign(new Error('closed'), { status: 410 });
+    if (L.fam === k.fam) { L.enr = k.fam; L.ticket = ''; save(); }
+  })(); p.fam = k.fam; p.catch(() => {}).then(() => { if (enrolling === p) enrolling = null; }); }
+  return enrolling;
 }
 async function api(path, body, k) {
   k = k || await keys();
-  return post(`/v1/f/${k.dt}/${path}`, Object.assign({ a: k.a }, body));
+  if (L.stop) throw Object.assign(new Error('This phone isn\u2019t syncing. Tap Start syncing again on Home.'), { status: 1 });
+  if (L.enr !== k.fam) await enrol(k);
+  const go = () => post(`/v1/f/${k.dt}/${path}`, Object.assign({ a: k.a, d: L.dev, k: L.tok }, body));
+  try { return await go(); }
+  catch (e) { if (e.code !== 'enrol') throw e; await enrol(k); return go(); }
+}
+// The log refused this phone. It keeps everything and stops syncing until the person decides; it never
+// quietly starts a separate log, because two phones would then drift apart without anyone noticing.
+function refused(e, fam) {
+  if (L.fam !== fam || !e || !(e.status === 410 || e.code === 'removed')) return false;
+  stopSync(e.status === 410 ? 'closed' : 'removed');
+  return true;
+}
+function stopSync(why) {
+  L.stop = why; L.live = false; L.err = ''; L.enr = ''; status = null; clearTimeout(flushT);
+  save(); render(); liveSettings();
 }
 function netError(e) {
   if (!navigator.onLine || !e || e.status === 0) return navigator.onLine ? 'Couldn\u2019t reach the sync service. Retrying.' : 'Offline. Changes will sync when you\u2019re back online.';
@@ -924,27 +1016,36 @@ function serial(fn) {
 }
 const pull = serial(doPull);
 async function doPull() {
-  if (!L.fam || !L.live) return false;
+  if (!L.fam || !L.live || L.stop) return false;
   const fam = L.fam;
   try {
     const k = await keys();
-    let ch = false;
+    let ch = false, peers = [], sent = null;
     for (let page = 0; page < 40; page++) {
-      const r = await api('pull', { after: L.seq }, k);
+      const settled = !Object.keys(L.out).length && !L.cfgDirty;
+      sent = { sq: L.seq, dg: settled ? await digest(fam) : undefined };
+      const r = await api('pull', Object.assign({ after: L.seq }, sent), k);
       if (L.fam !== fam) return false;   // switched log meanwhile: drop this result
-      if (r.closed) { logClosed(fam); return false; }
+      if (r.closed) { stopSync('closed'); return false; }
       const batch = [];
-      for (const it of r.items || []) if (it.d !== L.dev) { try { batch.push(await unseal(it.m, k)); } catch (e) {} }
+      let bad = 0;
+      for (const it of r.items || []) { try { batch.push(await unseal(it.m, k)); } catch (e) { bad++; } }
       if (L.fam !== fam) return false;
       for (const o of batch) if (merge(o)) ch = true;
+      L.bad += bad; peers = r.peers || []; if ((r.items || []).length) sent = null;
       for (const it of r.items || []) if (it.seq > L.seq) L.seq = it.seq;
       if (!r.more) break;
+    }
+    // Another phone read the log to the same point but holds something different: send everything from
+    // here and read the log again from the start. The other phone does the same, so both end up equal.
+    if (sent && sent.dg && sent.sq === L.seq && peers.some(p => p.sq === sent.sq && p.dg !== sent.dg) && Date.now() - L.healAt > 6 * HOUR) {
+      L.healAt = Date.now(); L.seq = 0; L.bad = 0; queueAll(); flushSoon(200);
     }
     if (L.err && !Object.keys(L.out).length) L.err = '';
     L.synced = Date.now(); save();
     if (ch) render(); else { renderNotices(); liveSettings(); }
     return ch;
-  } catch (e) { if (L.fam === fam) { L.err = netError(e); save(); renderNotices(); liveSettings(); } return false; }
+  } catch (e) { if (refused(e, fam)) return false; if (L.fam === fam) { L.err = netError(e); save(); renderNotices(); liveSettings(); } return null; }
 }
 // Reminder wording is kept plain: the service sees it (but never the log itself).
 function alertPlan() {
@@ -964,8 +1065,10 @@ function watermark() { let w = S.cfg.u || 0; for (const e of Object.values(S.ev)
 let flushT = null;
 function flushSoon(ms) { clearTimeout(flushT); flushT = setTimeout(flush, ms); }
 const flush = serial(doFlush);
+// A digest of everything this phone holds. Two phones that have read the log to the same point must match.
+async function digest(fam) { return hex(await sha(fam + '|' + (S.cfg.u || 0) + '|' + Object.values(S.ev).map(e => `${e.i}:${e.u || 0}`).sort().join(','))).slice(0, 16); }
 async function doFlush() {
-  if (!L.fam) return;
+  if (!L.fam || L.stop) return;
   clearTimeout(flushT);
   const fam = L.fam;
   try {
@@ -977,7 +1080,7 @@ async function doFlush() {
       const ev = ids.map(id => S.ev[id]).filter(Boolean).map(e => Object.assign({}, e, { by: e.by || L.dev }));
       const cfgU = S.cfg.u;
       const m = await seal({ v: 2, d: L.dev, t: Date.now(), ev, cfg: L.cfgDirty ? S.cfg : undefined }, k);
-      await api('push', { d: L.dev, m }, k);
+      await api('push', { m }, k);
       if (L.fam !== fam) return;
       for (const [id, u] of sent) { if (S.ev[id] && S.ev[id].u === u) { delete L.out[id]; if (!S.ev[id].by) S.ev[id].by = L.dev; } }
       if (S.cfg.u === cfgU) L.cfgDirty = false;
@@ -985,9 +1088,12 @@ async function doFlush() {
       save();
     }
     if (!L.live) return;
-    // 2. Fetch the other phones' changes, so the reminder plan below is built from everything.
-    await doPull();
+    if (L.acct && L.acctDirty) await saveAcct(k);
     if (L.fam !== fam) return;
+    // 2. Fetch the other phones' changes, so the reminder plan below is built from everything.
+    // A failed fetch must not end up reported as synced.
+    if ((await pull()) === null) { flushSoon(30000); return; }
+    if (L.fam !== fam || L.stop) return;
     // 3. Hand the next reminders to the service, which sends them to every phone when they fall due.
     const plan = alertPlan(), now = Date.now();
     const items = ['due', 'nudge'].filter(key => plan[key] && plan[key].at > now + 15000).map(key => Object.assign({ key }, plan[key]));
@@ -999,23 +1105,32 @@ async function doFlush() {
     L.err = ''; L.synced = Date.now();
   } catch (e) {
     if (L.fam !== fam) return;
-    if (e.status === 410) { logClosed(fam); return; }
+    if (refused(e, fam)) return;
     L.err = netError(e); flushSoon(30000);
   } finally { save(); renderNotices(); liveSettings(); }
 }
 // Settings shows what the sync service knows, so a sharing or reminder problem is visible.
 let status = null;
 async function loadStatus() {
-  if (!L.live) { status = null; liveSettings(); return; }
+  if (!L.live || L.stop) { status = null; liveSettings(); return; }
   const fam = L.fam;
-  try { const s = await api('status', {}); if (L.fam !== fam) return; if (s.closed) { logClosed(fam); return; } status = s; }
-  catch (e) { status = { error: netError(e) }; }
+  try {
+    const k = await keys(), s = await api('status', {}, k), nm = {};
+    for (const p of s.phones || []) if (p.n) { try { nm[p.id] = String((await unseal(p.n, k)).n || '').slice(0, 40); } catch (e) {} }
+    if (L.fam !== fam) return;
+    if (s.closed) { stopSync('closed'); return; }
+    status = s; names = nm;
+  }
+  catch (e) { if (refused(e, fam)) return; status = { error: netError(e) }; }
   liveSettings();
 }
 
 /* ---------- sharing ---------- */
 // Moves this phone to another log: one it joined, or a fresh private one.
-function moveTo(fam, { events, cfg }) {
+function moveTo(fam, { events, cfg, ticket = '' }) {
+  // A phone that was removed comes back as a new phone.
+  if (L.stop) L.dev = rid(8);
+  L.stop = ''; L.enr = ''; L.tok = rhex(32); L.ticket = ticket; L.bad = 0; L.healAt = 0; if (L.acct) L.acctDirty = true;
   L.fam = fam; K = null; L.seq = 0; L.alSig = ''; L.err = ''; status = null;
   L.out = {}; if (events) for (const id in S.ev) L.out[id] = 1;
   L.cfgDirty = !!cfg && (S.cfg.u || 0) > 0;
@@ -1024,30 +1139,30 @@ function moveTo(fam, { events, cfg }) {
   if (L.push && pushSupported()) subscribePush().catch(() => {});
   flushSoon(50);
 }
-// Another phone closed this log (Remove other phones, or Delete everything). This phone keeps what
-// it has and carries on with a private log of its own.
-function logClosed(fam) {
-  if (L.fam !== fam) return;
-  L.note = 'Sharing has stopped: another phone closed the shared log. Everything logged so far is still on this phone, and it carries on as a private log. To share again, ask for a new invite.';
-  moveTo(newCode(), { events: true, cfg: true });
-}
+// Leaving a log for another one: this phone comes off the old log's list, but the log stays.
+function leave(oldK) { if (oldK && L.enr === oldK.fam) post(`/v1/f/${oldK.dt}/remove`, { a: oldK.a, d: L.dev, k: L.tok, id: L.dev }).catch(() => {}); }
+function queueAll() { for (const id in S.ev) L.out[id] = 1; if ((S.cfg.u || 0) > 0) L.cfgDirty = true; L.dirty = true; save(); }
 // Invites: the code never leaves the phones. The service sees a hash of it (the invite id) and the
 // log's secret, encrypted with a key made from the code.
 async function inviteKeys(code) {
   return { id: hex(await sha('bft/invite-id/' + code)), key: await crypto.subtle.importKey('raw', await sha('bft/invite-key/' + code), { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']) };
 }
 async function createInvite() {
-  const code = newInviteCode(), ik = await inviteKeys(code);
-  await post('/v1/invite/new', { id: ik.id, env: await seal({ f: L.fam }, ik) });
+  const code = newInviteCode(), ik = await inviteKeys(code), t = rhex(16);
+  await api('ticket', { id: hex(await sha(t)) });
+  await post('/v1/invite/new', { id: ik.id, env: await seal({ f: L.fam, t }, ik) });
   if (!L.live) { L.live = true; save(); }
   return code;
 }
 async function takeInvite(code) {
   const ik = await inviteKeys(code);
-  const r = await post('/v1/invite/take', { id: ik.id });
+  // The same random number is sent if the first answer gets lost, so a bad signal can't waste the code.
+  const n = rhex(32);
+  let r;
+  for (let i = 0; ; i++) { try { r = await post('/v1/invite/take', { id: ik.id, n }); break; } catch (e) { if (e.status !== 0 || i >= 2) throw e; await new Promise(ok => setTimeout(ok, 1500)); } }
   const o = await unseal(r.env, ik);
   if (!o || typeof o.f !== 'string' || normCode(o.f).length !== 20) throw Object.assign(new Error('That invite isn\u2019t valid. Ask for a new one.'), { status: 400 });
-  return normCode(o.f);
+  return { fam: normCode(o.f), ticket: typeof o.t === 'string' ? o.t : '' };
 }
 let joining = false;
 async function joinWithCode(raw) {
@@ -1057,33 +1172,39 @@ async function joinWithCode(raw) {
   if (joining) return;
   joining = true;
   toast('Joining\u2026');
-  let fam;
-  try { fam = await takeInvite(code); }
+  let fam, ticket;
+  try { ({ fam, ticket } = await takeInvite(code)); }
   catch (e) { return toast(e.status === 404 ? 'That code has been used or has expired. Ask for a new one.' : errText(e)); }
   finally { joining = false; }
   L.hashUsed = code;
   const jc = $('#joinCode'); if (jc) jc.value = '';
-  if (fam === L.fam) {
+  await enterLog(fam, ticket);
+}
+// Joins a log this phone was let into, by an invite or by signing in. Entries already here come along.
+async function enterLog(fam, ticket) {
+  if (fam === L.fam && !L.stop) {
     closeSheet(); L.welcomed = true; save(); render();
     toast('This phone is already in that log. Syncing now\u2026');
     await flush();
     return toast(L.err || `Synced. This phone has ${plural(live().length, 'entry', 'entries')}.`);
   }
   const oldK = await keys();
-  if (L.push && L.live && oldK) api('unsub', { d: L.dev }, oldK).catch(() => {});
+  if (L.live) leave(oldK);
   S.cfg.u = 0;   // take the shared log's settings
   closeSheet();
-  moveTo(fam, { events: true, cfg: false });
+  moveTo(fam, { events: true, cfg: false, ticket });
   toast('Joined. Fetching the log\u2026');
   await flush();
+  if (L.fam !== fam || L.stop) return;
+  await loadStatus();
+  if (!L.err && others().length) return openPhoneSheet(true);
   if (L.fam === fam) toast(L.err || `Joined. This phone now has ${plural(live().length, 'entry', 'entries')}.`);
 }
 // Before a code is handed out, this phone's whole log is sent again, so the phone that joins gets
 // everything even if an earlier sync from here missed some.
 async function sendWholeLog() {
-  for (const id in S.ev) L.out[id] = 1;
-  if ((S.cfg.u || 0) > 0) L.cfgDirty = true;
-  L.live = true; save();
+  if (L.stop) throw Object.assign(new Error('This phone isn\u2019t syncing. Go to Home and tap Start syncing again first.'), { status: 1 });
+  queueAll(); L.live = true; save();
   await flush();
   if (L.err) throw Object.assign(new Error('Couldn\u2019t upload this phone\u2019s log, so no code was made. Check the connection and try again.'), { status: 1 });
 }
@@ -1147,25 +1268,138 @@ async function openMove() {
     <p class="note" id="invState">The code works once, for 48 hours. Each phone moves with its own code.</p>`);
   pollInvite(code);
 }
-async function unshare() {
-  closeSheet();
-  const fam = L.fam;
-  if (L.live) {
-    toast('Removing other phones\u2026');
-    try { await pull(); await api('close', {}); }
-    catch (e) { return toast(errText(e)); }
-    if (L.fam !== fam) return;
-  }
-  moveTo(newCode(), { events: true, cfg: true });
-  toast('Done. Only this phone has the log now. Invite anyone who should still see it.');
+// Asks which phone this is. After joining, it can also take the place of an old icon or an old phone,
+// so the list shows real phones and reminders don't go to a copy nobody uses.
+function openPhoneSheet(joined) {
+  F = { kind: 'phone', old: '', joined };
+  const list = joined ? others() : [];
+  infoSheet(joined ? 'Name this phone' : 'Rename this phone', `
+    ${joined ? `<p class="note"><span class="ok">Joined. This phone now has ${plural(live().length, 'entry', 'entries')}.</span></p>` : ''}
+    <div class="code"><input id="phoneName" class="text" autocomplete="off" maxlength="30" value="${esc(L.name || deviceKind())}" aria-label="Phone name"></div>
+    <p class="note">So everyone knows whose phone is whose, like \u201cSam\u2019s iPhone\u201d.</p>
+    ${list.length ? `<h3>Is it replacing one of these?</h3><p class="note">Pick one if you got a new phone or added the app again. It will be removed. If not, just tap Done.</p>
+    <div class="chips" style="margin-top:12px">${list.map(p => `<button class="chip" data-act="oldPick" data-id="${esc(p.id)}" aria-pressed="false">${esc(phoneName(p))}, ${esc(ago(p.seen))}</button>`).join('')}</div>` : ''}
+    <div class="actions"><button class="btn primary block" data-act="nameSave">Done</button></div>`, joined ? 'Skip' : 'Cancel');
 }
-async function eraseAll() {
+async function savePhoneSheet() {
+  const old = F.old; L.name = ($('#phoneName').value.trim() || deviceKind()).slice(0, 30); save(); closeSheet();
+  try {
+    const k = await keys();
+    if (L.live) await api('rename', { n: await seal({ n: L.name }, k) }, k);
+    if (old) await api('remove', { id: old }, k);
+    toast(old ? 'Saved. The old one is removed.' : 'Saved.');
+  } catch (e) { toast(errText(e)); }
+  loadStatus();
+}
+function openRejoin() {
+  F = { kind: 'rejoin' };
+  if (passkeys) challenge().catch(() => {});
+  infoSheet('Start syncing again', `<p class="note">Everything on this phone comes with you.</p>
+    ${passkeys && !LEGACY ? '<div class="actions"><button class="btn primary block" data-act="acctIn">Sign in with a passkey</button></div>' : ''}
+    <h3>Got an invite code?</h3>
+    <div class="code"><input id="rejoinCode" class="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX" maxlength="40"><button class="btn" data-act="rejoinCode">Join</button></div>
+    <h3>Or carry on alone</h3>
+    <div class="actions" style="margin-top:0"><button class="btn block" data-act="keepPrivate">Keep a private log on this phone</button></div>`);
+}
+
+/* ---------- passkey account ---------- */
+// The passkey carries a random 32-byte handle. The service only gets a hash of it (the account id);
+// another hash is the key that encrypts the log's secret for safekeeping. Every passkey app returns the
+// handle when it signs in, so this works with all of them, and the service still can't read the log.
+// The service hands the encrypted secret over only after checking the passkey's signature.
+const passkeys = !!(window.PublicKeyCredential && navigator.credentials && window.isSecureContext);
+const ub = b => b64u.e(new Uint8Array(b));
+let chalP = null, chalAt = 0;
+// Fetched ahead of the tap where possible: iPhone wants the passkey prompt to follow the tap closely.
+function challenge() {
+  if (!chalP || Date.now() - chalAt > 8 * MIN) { chalAt = Date.now(); const p = chalP = post('/v1/acct/challenge', {}).then(r => r.challenge); p.catch(() => { if (chalP === p) chalP = null; }); }
+  return chalP;
+}
+async function acctKeys(h) {
+  return { id: hex(await sha('bft/acct-id/' + h)), key: await crypto.subtle.importKey('raw', await sha('bft/acct-key/' + h), { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']) };
+}
+function passkeyError(e) {
+  if (e && e.name === 'InvalidStateError') return 'That passkey app already has a passkey for this account.';
+  if (e && (e.name === 'NotAllowedError' || e.name === 'AbortError')) return 'Cancelled. Nothing changed.';
+  if (e && e.status === undefined) return 'That passkey app couldn\u2019t do this. Try another one.';
+  return errText(e);
+}
+async function makePasskey(h, exclude) {
+  const ch = await challenge(); chalP = null;
+  const label = L.name && !/^(iPhone|iPad|Android phone|Computer)$/.test(L.name) ? L.name : S.cfg.name.trim() ? `${S.cfg.name.trim()}\u2019s log` : 'My feed log';
+  const c = await navigator.credentials.create({ publicKey: {
+    rp: { name: 'Baby Feed Tracker' }, user: { id: b64u.d(h), name: label, displayName: label }, challenge: b64u.d(ch),
+    pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -8 }, { type: 'public-key', alg: -257 }],
+    authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'preferred' }, attestation: 'none', timeout: 300000,
+    excludeCredentials: (exclude || []).map(id => ({ type: 'public-key', id: b64u.d(id) })),
+  } });
+  return { challenge: ch, client: ub(c.response.clientDataJSON), att: ub(c.response.attestationObject) };
+}
+let acctBusy = false;
+async function once(fn) { if (acctBusy) return; acctBusy = true; try { await fn(); } catch (e) { toast(passkeyError(e)); } finally { acctBusy = false; } }
+const acctNew = () => once(async () => {
+  if (L.stop) return openRejoin();
+  // Kept until the account exists, so a second try replaces the first passkey instead of adding one.
+  if (!L.acctH) { L.acctH = b64u.e(crypto.getRandomValues(new Uint8Array(32))); save(); }
+  const h = L.acctH, ak = await acctKeys(h), cred = await makePasskey(h);
+  toast('Setting up your account\u2026');
+  const r = await post('/v1/acct/new', Object.assign({ id: ak.id, env: await seal({ f: L.fam }, ak) }, cred));
+  L.acct = { id: ak.id, h, tok: r.tok }; L.acctH = ''; L.acctDirty = true; L.live = true; L.welcomed = true; save(); render();
+  await flush();
+  toast(L.err || 'Done. Sign in with this passkey on any phone to get your log.');
+  loadStatus();
+});
+const acctIn = () => once(async () => {
+  const ch = await challenge(); chalP = null;
+  const c = await navigator.credentials.get({ publicKey: { challenge: b64u.d(ch), userVerification: 'preferred', timeout: 300000 } });
+  if (!c.response.userHandle || c.response.userHandle.byteLength !== 32) return toast('That passkey app didn\u2019t return what\u2019s needed to open your log. Try another passkey, or use an invite code.');
+  const h = ub(c.response.userHandle), ak = await acctKeys(h);
+  toast('Signing in\u2026');
+  const r = await post('/v1/acct/login', { id: ak.id, cred: ub(c.rawId), challenge: ch, client: ub(c.response.clientDataJSON), auth: ub(c.response.authenticatorData), sig: ub(c.response.signature) });
+  const o = await unseal(r.env, ak);
+  L.acct = { id: ak.id, h, tok: r.tok }; L.acctH = ''; save();
+  await enterLog(normCode(o.f), '');
+  L.acctDirty = !L.stop && L.fam === normCode(o.f); save(); flushSoon(100);
+  if (view === 'settings') render();
+});
+const acctAdd = () => once(async () => {
+  const have = await post('/v1/acct/info', { id: L.acct.id, tok: L.acct.tok }).catch(signedOut);
+  if (!have) return;
+  const cred = await makePasskey(L.acct.h, have.passkeys.map(p => p.id));
+  const r = await post('/v1/acct/add', Object.assign({ id: L.acct.id, tok: L.acct.tok }, cred));
+  toast(`Added. You now have ${plural(r.passkeys, 'passkey')}.`);
+});
+const acctOut = () => once(async () => {
+  const a = L.acct; L.acct = null; L.acctDirty = false; save(); render();
+  post('/v1/acct/out', { id: a.id, tok: a.tok }).catch(() => {});
+  toast('Signed out. The log stays on this phone and keeps syncing.');
+});
+function signedOut(e) {
+  if (e.code !== 'signin') throw e;
+  L.acct = null; L.acctDirty = false; save(); render();
+  toast('You\u2019re signed out. Sign in with your passkey again.');
+  return null;
+}
+// Points the account at the log this phone is in now, and lets the account open that log.
+async function saveAcct(k) {
+  const a = L.acct, ak = await acctKeys(a.h);
+  try {
+    await api('link', { acct: { id: a.id, tok: a.tok } }, k);
+    await post('/v1/acct/set', { id: a.id, tok: a.tok, env: await seal({ f: k.fam }, ak) });
+    if (L.fam === k.fam && L.acct === a) { L.acctDirty = false; save(); }
+  } catch (e) { signedOut(e); }
+}
+async function eraseAll(justMe) {
   closeSheet();
   toast('Deleting\u2026');
   if (L.live) {
-    try { await api('close', {}); }
-    catch (e) { if (e.status !== 403) return toast(`Couldn\u2019t delete the log from the sync service. ${errText(e)}`); }
+    try {
+      if (justMe) { await flush(); if (L.err) throw Object.assign(new Error('Your latest entries haven\u2019t synced yet.'), { status: 1 }); await api('remove', { id: L.dev }); }
+      else await api('close', {});
+    }
+    catch (e) { if (e.status !== 403 && e.status !== 410) return toast(`Couldn\u2019t delete the log from the sync service. ${errText(e)}`); }
   }
+  if (L.acct) { try { await post(justMe ? '/v1/acct/out' : '/v1/acct/del', { id: L.acct.id, tok: L.acct.tok }); } catch (e) { if (!justMe && !e.code) return toast(`The log is deleted, but the account isn\u2019t yet. ${errText(e)}`); } }
   erasing = true; clearTimeout(flushT);
   try { if (pushSupported()) { const reg = await swReady(); const s = await reg.pushManager.getSubscription(); if (s) await s.unsubscribe(); } } catch (e) {}
   try { Object.keys(localStorage).filter(k => k.startsWith('milkrun.')).forEach(k => localStorage.removeItem(k)); } catch (e) {}
@@ -1191,7 +1425,7 @@ async function subscribePush() {
   let sub = await reg.pushManager.getSubscription();
   if (sub && L.vapid && L.vapid !== key) { try { await sub.unsubscribe(); } catch (e) {} sub = null; }
   if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u.d(key) });
-  await api('sub', { d: L.dev, sub: sub.toJSON() });
+  await api('sub', { sub: sub.toJSON() });
   L.push = true; L.live = true; L.vapid = key; L.pushEp = sub.endpoint; L.pushAt = Date.now(); save();
   return sub;
 }
@@ -1208,14 +1442,14 @@ async function pushOn() {
 }
 async function pushOff() {
   L.push = false; save();
-  try { await api('unsub', { d: L.dev }); } catch (e) {}
+  try { await api('unsub', {}); } catch (e) {}
   try { const reg = await swReady(); const s = await reg.pushManager.getSubscription(); if (s) await s.unsubscribe(); } catch (e) {}
   L.pushEp = ''; save(); render(); loadStatus();
   toast('Notifications are off on this phone.');
 }
 // Phones can drop or renew a subscription, so check it each time the app opens.
 async function checkPush() {
-  if (!L.push || !pushSupported()) return;
+  if (!L.push || L.stop || !pushSupported()) return;
   if (Notification.permission !== 'granted') { L.push = false; save(); render(); return; }
   try {
     const reg = await swReady();
@@ -1226,7 +1460,7 @@ async function checkPush() {
 async function testAlert() {
   toast('Sending a test\u2026');
   try {
-    const r = await api('test', { d: L.dev });
+    const r = await api('test', {});
     toast(r.push && r.push.sent ? 'Test sent. It should arrive in a few seconds.' : 'The test couldn\u2019t be delivered. Turn notifications off and on again.');
   } catch (e) {
     if (e.status === 400) { L.push = false; save(); render(); return toast('Notifications aren\u2019t set up on this phone. Turn them on again.'); }
@@ -1258,7 +1492,7 @@ async function restoreData(file) {
     const o = JSON.parse(await file.text());
     if (o.app !== 'milkrun' || !Array.isArray(o.ev)) throw new Error('bad');
     const now = Date.now(); let n = 0;
-    for (const e of o.ev) { if (!e || !e.i || !e.k || !isFinite(e.s)) continue; const c = S.ev[e.i]; if (!c || (e.u || 0) >= (c.u || 0)) { S.ev[e.i] = Object.assign({}, e, { u: Math.max(e.u || 0, now) }); L.out[e.i] = 1; n++; } }
+    for (const e of o.ev) { if (!e || !e.i || !e.k || !isFinite(e.s)) continue; const c = S.ev[e.i]; if (!c || (e.u || 0) >= (c.u || 0)) { S.ev[e.i] = Object.assign({}, e, { u: Math.max(e.u || 0, now, ((c && c.u) || 0) + 1) }); L.out[e.i] = 1; n++; } }
     commit(); toast(`Restored ${plural(n, 'entry', 'entries')}.`);
   } catch (e) { toast('That file isn\u2019t a Baby Feed Tracker backup.'); }
 }
@@ -1270,12 +1504,13 @@ function welcome() {
   const paste = navigator.clipboard && navigator.clipboard.readText ? '<div class="actions" style="margin-top:0"><button class="btn block" data-act="welcomePaste">Paste invite code</button></div>' : '';
   sh.innerHTML = `<div class="grab"></div><h2 id="sheetTitle" style="font-size:26px;margin:8px 0 2px">Baby Feed Tracker</h2>
     <p class="note">Log feeds and nappies, see when the next feed is due, and get a reminder on your phone. Share the log with your partner so you both see the same thing.</p>
-    <div class="actions"><button class="btn primary block" data-act="welcomeStart">Start a new log</button></div>
+    <div class="actions"><button class="btn primary block" data-act="welcomeStart">Start a new log</button>${passkeys && !LEGACY ? '<button class="btn block" data-act="acctIn">Sign in with a passkey</button>' : ''}</div>
     <h3>Joining someone\u2019s log?</h3>
     ${paste}
     <div class="code"><input id="welcomeCode" class="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="${paste ? 'Or type the code' : 'Invite code'}" maxlength="40"><button class="btn" data-act="welcomeJoin">Join</button></div>
-    <p class="note">Private by design: the log is encrypted on your phone, and only phones you invite can read it. No account needed.</p>`;
+    <p class="note">Private by design: the log is encrypted on your phone, and only phones you invite can read it. A passkey is optional.</p>`;
   document.body.classList.add('sheet-open');
+  if (passkeys && !LEGACY) challenge().catch(() => {});
 }
 // iPhone keeps Safari and Home Screen apps apart, so an invite opened in Safari is saved for the app.
 function joinInstallSheet(code) {
@@ -1302,8 +1537,9 @@ function boot() {
   pull().then(() => flush()).then(checkPush);
 }
 setInterval(() => { if (view === 'now' && !document.hidden) renderNow(); }, 15000);
-setInterval(() => { if (!document.hidden && L.live) pull(); }, 30000);
+setInterval(() => { if (!document.hidden && L.live) { if (Object.keys(L.out).length || L.acctDirty) flush(); else pull(); } }, 15000);
 document.addEventListener('visibilitychange', () => { if (document.hidden) { if (L.dirty) flush(); } else { render(); updateRel(); pull().then(() => flush()); } });
+window.addEventListener('pageshow', e => { if (e.persisted) pull().then(() => flush()); });
 window.addEventListener('online', () => { pull().then(() => flush()); });
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   const hadController = !!navigator.serviceWorker.controller;
