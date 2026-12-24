@@ -1,16 +1,16 @@
 // End-to-end tests on emulated phones: sync, invites, the phone list, removing phones, upgrades from
 // 2.0.2, stuck requests, and passkey accounts (Chromium's virtual passkey app).
 //   1. npx wrangler dev --port 8787 --var DEV:1        (in sync-worker/)
-//   2. OLD=<folder with a 2.0.2 checkout> node tests/e2e.js      (needs playwright)
+//   2. OLD=<folder with a 2.0.2 checkout> PREV=<folder with a 3.0.0 checkout> node tests/e2e.js      (needs playwright)
 const { chromium, devices } = require('playwright');
 const http = require('http'), fs = require('fs'), path = require('path');
 const API = process.env.API || 'http://127.0.0.1:8787';
-const ROOT = path.join(__dirname, '..'), OLD = process.env.OLD;
+const ROOT = path.join(__dirname, '..'), OLD = process.env.OLD, PREV = process.env.PREV;
 const TYPES = { html: 'text/html', js: 'text/javascript', webmanifest: 'application/manifest+json', png: 'image/png', svg: 'image/svg+xml' };
 const APP = `http://localhost:8765/?api=${encodeURIComponent(API)}`;
 let serveOld = false;
 const site = http.createServer((q, a) => {
-  const f = path.join(serveOld ? OLD : ROOT, new URL(q.url, 'http://x').pathname.replace(/\/$/, '/index.html'));
+  const f = path.join(serveOld === 'prev' ? PREV : serveOld ? OLD : ROOT, new URL(q.url, 'http://x').pathname.replace(/\/$/, '/index.html'));
   if (!fs.existsSync(f)) { a.writeHead(404); return a.end(); }
   a.writeHead(200, { 'Content-Type': TYPES[f.split('.').pop()] || 'text/plain', 'Cache-Control': 'no-store' }); a.end(fs.readFileSync(f));
 });
@@ -41,6 +41,62 @@ async function until(p, fn, arg, ms = 12000) { const t = Date.now(); for (;;) { 
   const settings = p => p.click('.tab[data-to="settings"]');
   const invite = async p => { await settings(p); await p.click('[data-act="invite"]'); const c = await until(p, () => F.code); await p.click('.sh-cancel'); return c; };
   const toast = p => p.evaluate(() => document.querySelector('#toastMsg').textContent);
+
+  // --- sleep, measurements, trends and the report, on two phones ---
+  {
+    const home = p => p.click('.tab[data-to="now"]'), hist = p => p.click('.tab[data-to="history"]'), text = (p, s) => p.evaluate(s => document.querySelector(s).innerText, s);
+    if (PREV) serveOld = 'prev';
+    const P = await phone('P'); await start(P); await feed(P, 90);
+    const pc = await invite(P); const Q = await phone('Q'); await Q.fill('#welcomeCode', pc); await Q.click('[data-act="welcomeJoin"]');
+    await until(Q, () => document.querySelector('#phoneName')); await Q.click('.sh-cancel'); await sync(P, Q);
+    serveOld = false; await P.reload(); await sleep(700);
+    await home(P); await P.click('[data-act="sleep"]'); await sync(P, Q);
+    if (PREV) {
+      await feed(Q, 50); await sync(Q, P);
+      check('a phone still on 3.0 keeps syncing and keeps the sleep', (await info(Q)).n === 3 && (await info(P)).n === 3 && await Q.evaluate(() => live().some(e => e.k === 's' && e.e === 0)));
+      await Q.reload(); await sleep(700); await sync(Q);
+    }
+    await home(Q); check('the other phone shows the baby asleep', /Asleep/.test(await text(Q, '#sleepBox')), await text(Q, '#sleepBox'));
+    await Q.evaluate(() => { const e = asleep()[0]; setEv(Object.assign({}, e, { s: e.s - 90 * MIN })); commit(); });
+    await Q.click('[data-act="sleep"]'); check('waking on the other phone reports the length', /Slept 1h 30m/.test(await toast(Q)), await toast(Q));
+    await Q.click('#toastBtn'); check('waking can be undone', await Q.evaluate(() => asleep().length === 1));
+    await sleep(400); await Q.click('[data-act="sleep"]'); await sync(Q, P);
+    check('the first phone sees it ended', await P.evaluate(() => !asleep().length && sleeps()[0].e > sleeps()[0].s) && /Awake/.test(await text(P, '#sleepBox')));
+    await P.ctx.setOffline(true); await Q.ctx.setOffline(true); await P.click('[data-act="sleep"]'); await Q.click('[data-act="sleep"]');
+    await P.ctx.setOffline(false); await Q.ctx.setOffline(false); await sync(P, Q, P);
+    check('sleep started on both phones offline counts once', await P.evaluate(() => { const o = asleep(), n = Date.now(); return o.length === 2 && sleepMs(n - HOUR, n) <= HOUR && sleepMs(o[1].s, n) <= n - o[1].s; }));
+    await P.click('[data-act="sleep"]'); await sync(P, Q); check('one tap ends both', await Q.evaluate(() => !asleep().length));
+    await Q.evaluate(() => { const n = Date.now(); setEv({ i: 'forgot', k: 's', s: n - 20 * HOUR, e: 0 }); commit(); });
+    await Q.click('[data-act="sleep"]'); check('a forgotten sleep asks for the real wake time', await Q.evaluate(() => F.kind === 'sleep' && F.open && !S.ev.forgot.e));
+    await Q.click('[data-act="stillAsleep"]');
+    const w = await Q.evaluate(() => { const t = Date.now() - 12 * HOUR; $('#eDate').value = fmt.date(t); $('#eTime').value = fmt.time(t); updateRel(); return $('#whenRel').textContent; });
+    await Q.click('.sh-save'); check('and saves it', /Slept (7h 59m|8h)/.test(w) && await Q.evaluate(() => S.ev.forgot.e > 0), w);
+    await Q.evaluate(() => { openSleep(S.ev.forgot); $('#eDate').value = '2020-01-01'; saveSheet(); });
+    check('a wake time before the start is refused', /before the sleep/.test(await toast(Q))); await Q.click('.sh-cancel');
+    await hist(P); await P.click('[data-act="addGrowth"]'); await P.fill('#gWt', '4250'); await P.click('.sh-save'); check('grams typed as kg are refused', /in kg/.test(await toast(P)));
+    await P.fill('#gWt', '4,25'); check('kg is shown in lb and oz', (await text(P, '#gHint')) === '9 lb 6 oz', await text(P, '#gHint')); await P.fill('#gHd', '38.2'); await P.click('.sh-save'); await sync(P, Q);
+    check('measurements reach the other phone', await Q.evaluate(() => growthText(growth()[0]) === '4.25 kg (9 lb 6 oz), head 38.2 cm'), await Q.evaluate(() => growthText(growth()[0])));
+    await P.click('.trend [data-v="weight"]'); check('one weight shows without a chart', /second weight/.test(await text(P, '.trend')));
+    // Ten days of made-up history, to check totals, averages and the report.
+    await P.evaluate(() => {
+      for (let d = 1; d <= 9; d++) for (let h = 0; h < 8; h++) { const t = dayStart(Date.now(), -d) + (h * 3 + 1) * HOUR; setEv({ i: `f${d}${h}`, k: 'f', s: t, e: t, b: 100, m: 'f' }); if (h < 6) setEv({ i: `n${d}${h}`, k: 'n', s: t + 5 * MIN, w: 1, d: h < 2 ? 1 : 0 }); setEv({ i: `s${d}${h}`, k: 's', s: t + 30 * MIN, e: t + 150 * MIN }); }
+      setEv({ i: 'g1', k: 'g', s: Date.now() - 8 * DAY, wt: 3980, len: 530, hd: 0 });
+      S.cfg.name = 'Zoë (test) Łucja'; S.cfg.born = fmt.date(Date.now() - 40 * DAY); cfgChanged();
+    });
+    await P.click('.trend [data-v="milk"]'); check('daily averages', /Average: 800 ml over 8 feeds a day/.test(await text(P, '.trend')), await text(P, '.trend'));
+    check('the age shows', (await text(P, '#brandAge')) === '5 weeks', await text(P, '#brandAge'));
+    await P.evaluate(() => { L.hideAcct = L.hidePush = true; save(); renderNotices(); $('#toast').classList.remove('show'); });
+    for (const v of ['milk', 'nappy', 'sleep', 'weight']) { await P.click(`.trend [data-v="${v}"]`); await P.waitForTimeout(100); await P.screenshot({ path: `/tmp/s-trend-${v}.png` }); }
+    const saved = await P.evaluate(async () => { const got = {}; window.shareOrDownload = (n, t, c) => { got[n.split('.').pop()] = typeof c === 'string' ? c : Array.from(c); }; exportData('csv'); makeReport(28); return got; });
+    const csv = saved.csv.split('\n').map(l => l.split(',').length); check('every CSV row has the same columns', new Set(csv).size === 1 && csv[0] === 14, [...new Set(csv)]);
+    fs.writeFileSync('/tmp/report.pdf', Buffer.from(saved.pdf)); check('the report is a PDF', Buffer.from(saved.pdf).toString('latin1').startsWith('%PDF-1.4') && Buffer.from(saved.pdf).toString('latin1').includes('Zo\u00eb \\(test\\) Lucja'));
+    await sync(P, Q, P); check('both phones end up equal', await P.evaluate(() => digest('x')) === await Q.evaluate(() => digest('x')));
+    await hist(P); await P.evaluate(() => { $('#toast').classList.remove('show'); openSleep(); }); await sleep(400); await P.screenshot({ path: '/tmp/s-sleep.png' }); await P.click('.sh-cancel');
+    await P.evaluate(() => openGrowth()); await sleep(400); await P.screenshot({ path: '/tmp/s-growth.png' }); await P.click('.sh-cancel');
+    await home(P); await P.screenshot({ path: '/tmp/s-home.png' }); await P.click('[data-act="sleep"]'); await P.evaluate(() => $('#toast').classList.remove('show')); await sleep(300); await P.screenshot({ path: '/tmp/s-home-asleep.png' });
+    await P.setViewportSize({ width: 393, height: 852 }); await sleep(200); await P.screenshot({ path: '/tmp/s-home-full.png' }); await P.setViewportSize({ width: 375, height: 667 }); await sleep(200); check('the 24-hour summary is clear of the buttons on a small iPhone', await P.evaluate(() => $('.day-sum').getBoundingClientRect().bottom <= $('.acts').getBoundingClientRect().top)); await P.screenshot({ path: '/tmp/s-home-se.png' });
+    await settings(P); await P.setViewportSize({ width: 393, height: 852 }); await P.screenshot({ path: '/tmp/s-set.png' });
+  }
 
   // --- two phones ---
   const A = await phone('A'); await start(A); await feed(A, 90); await feed(A, 75);

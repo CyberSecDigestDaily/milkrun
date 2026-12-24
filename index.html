@@ -9,9 +9,9 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Feed Tracker">
-<meta name="description" content="A free baby feed and nappy tracker. See when the next feed is due, get a reminder on your phone, and share the log with your partner. Private and end-to-end encrypted.">
+<meta name="description" content="A free baby feed, nappy and sleep tracker. See when the next feed is due, get a reminder on your phone, and share the log with your partner. Private and end-to-end encrypted.">
 <meta property="og:title" content="Baby Feed Tracker">
-<meta property="og:description" content="Track feeds and nappies, get a reminder when the next feed is due, and share the log with your partner.">
+<meta property="og:description" content="Track feeds, nappies, sleep and growth, get a reminder when the next feed is due, and share the log with your partner.">
 <meta property="og:image" content="https://babyfeedtracker.co.uk/icons/icon-512.png">
 <meta property="og:url" content="https://babyfeedtracker.co.uk/">
 <link rel="canonical" href="https://babyfeedtracker.co.uk/">
@@ -23,7 +23,7 @@
 :root{
   --ink:#1b1633; --ink-2:#241d42; --ink-3:#2f2754; --line:#3d3468;
   --milk:#f7efe3; --dusk:#bdb3d6; --mute:#8b82ab;
-  --moon:#f5e6c8; --lilac:#b7a4ff; --butter:#ffd978; --mint:#93e2c6; --rose:#ff8fa3;
+  --moon:#f5e6c8; --lilac:#b7a4ff; --butter:#ffd978; --mint:#93e2c6; --rose:#ff8fa3; --sky:#7fb8ff;
   --font: ui-rounded, "SF Pro Rounded", "Nunito", system-ui, -apple-system, "Segoe UI", sans-serif;
   --tabbar: calc(64px + env(safe-area-inset-bottom));
 }
@@ -40,6 +40,7 @@ a{color:inherit}
   padding:calc(env(safe-area-inset-top) + 6px) 16px calc(var(--tabbar) + 12px)}
 .top{display:flex;align-items:center;min-height:46px}
 .brand{font-size:19px;font-weight:700;letter-spacing:.01em;display:flex;align-items:center;gap:8px}
+.brand small{font-size:14.5px;font-weight:600;color:var(--mute)}
 .brand svg{width:20px;height:20px;color:var(--moon)}
 .notice{margin:4px 0 0;padding:10px 14px;border-radius:14px;background:var(--ink-2);color:var(--dusk);font-size:15px;display:flex;gap:10px;align-items:flex-start}
 .notice b{color:var(--milk);font-weight:600}
@@ -83,6 +84,7 @@ a{color:inherit}
 .strip{position:relative;height:30px;border-radius:15px;background:var(--ink-2);overflow:hidden}
 .strip i{position:absolute;border-radius:5px}
 .strip .tick{top:0;bottom:0;width:1px;background:var(--line);border-radius:0}
+.strip .m-sleep{top:0;bottom:0;border-radius:3px;background:var(--sky);opacity:.32}
 .strip .m-feed{top:6px;width:7px;height:12px;margin-left:-3px;background:var(--butter)}
 .strip .m-nap{top:21px;width:6px;height:6px;margin-left:-3px;border-radius:3px;background:var(--mint)}
 .strip .m-dry{top:21px;width:6px;height:6px;margin-left:-3px;border-radius:3px;border:1.5px solid var(--mint);background:none}
@@ -94,13 +96,34 @@ a{color:inherit}
 .controls{margin-top:auto;padding-top:18px;position:sticky;bottom:var(--tabbar);z-index:5;
   margin-bottom:-12px;padding-bottom:12px;background:linear-gradient(to bottom,rgb(27 22 51 / 0),var(--ink) 18px)}
 .acts{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.act{--c:var(--butter);min-height:132px;border-radius:30px;border:2px solid color-mix(in srgb,var(--c) 50%,transparent);
+.act{--c:var(--butter);min-height:96px;border-radius:30px;border:2px solid color-mix(in srgb,var(--c) 50%,transparent);
   background:color-mix(in srgb,var(--c) 9%,var(--ink-2));color:var(--c);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;transition:transform .1s}
 .act.nappy{--c:var(--mint)}
 .act:active{transform:scale(.97)}
 .act svg{width:38px;height:38px}
 .act span{font-size:26px;font-weight:700;line-height:1.1}
 .act small{font-size:13.5px;font-weight:600;color:var(--dusk)}
+
+.slp{width:100%;min-height:56px;margin-top:10px;padding:6px 18px;border-radius:24px;border:2px solid color-mix(in srgb,var(--sky) 45%,transparent);background:color-mix(in srgb,var(--sky) 8%,var(--ink-2));display:flex;align-items:center;gap:12px;text-align:left;transition:transform .1s}
+.slp:active{transform:scale(.98)}
+.slp svg{width:26px;height:26px;color:var(--sky);flex:none}
+.slp b{font-size:19px;font-weight:700;white-space:nowrap}
+.slp small{margin-left:auto;font-size:14.5px;font-weight:600;color:var(--dusk);text-align:right}
+.slp.on{background:color-mix(in srgb,var(--sky) 24%,var(--ink-2));border-color:var(--sky)}
+
+/* trends */
+.trend{margin:14px 0 4px;padding:14px;border-radius:20px;background:var(--ink-2)}
+.trend .chips{gap:6px}
+.trend .chip{min-height:44px;padding:0 13px;font-size:15px}
+.trend h2{margin:14px 2px 0;font-size:16px}
+.trend p{margin:2px 2px 0;color:var(--dusk);font-size:14.5px}
+.bars{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;margin-top:12px}
+.bars div{display:flex;flex-direction:column;align-items:center;font-size:12.5px;color:var(--dusk);font-variant-numeric:tabular-nums;white-space:nowrap}
+.bars .plot{width:100%;height:104px;justify-content:flex-end;border-bottom:1px solid var(--line);color:var(--milk);font-weight:600}
+.bars i{width:24px;margin-top:3px;border-radius:4px 4px 0 0;background:var(--c)}
+.bars .now i{opacity:.55}
+.bars span{margin-top:4px}
+.trend svg{display:block;width:100%;margin-top:10px;overflow:visible}
 
 /* history + settings */
 .page-title{font-size:30px;font-weight:700;margin:6px 0 8px;letter-spacing:-.01em}
@@ -115,6 +138,8 @@ a{color:inherit}
 .entry .dot{width:12px;height:12px;border-radius:6px;margin-top:5px;background:var(--butter)}
 .entry .dot.n{background:var(--mint)}
 .entry .dot.c{background:none;border:2px solid var(--mint)}
+.entry .dot.s{background:var(--sky)}
+.entry .dot.g{background:var(--milk);border-radius:3px}
 .entry .dot.br{background:var(--lilac)}
 .entry .d{min-width:0}
 .entry .ti{font-weight:600}
@@ -188,6 +213,13 @@ body.kb #sheet{padding-bottom:12px}
 .sh-head .sh-save{justify-self:end;color:var(--butter);font-weight:800}
 .sh-head .sh-cancel{justify-self:start}
 #sheet.nappy .sh-save{color:var(--mint)}
+#sheet.sleep .sh-save{color:var(--sky)}
+#sheet.growth .sh-save{color:var(--milk)}
+#sheet.sleep .chip[aria-pressed="true"]{background:var(--sky);border-color:var(--sky)}
+.measure{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px}
+.measure label{font-size:15.5px;font-weight:700;color:var(--dusk);display:block;margin:14px 0 6px}
+.measure .wide{grid-column:1/-1}
+.measure .text{font-size:20px;font-weight:700}
 #sheet h3{font-size:15.5px;color:var(--dusk);margin:20px 0 8px;font-weight:700}
 #sheet .hint{color:var(--butter);font-size:15px;margin:10px 0 0;min-height:21px}
 #sheet .note{color:var(--dusk);font-size:15px;margin:12px 0 0}
@@ -216,9 +248,9 @@ body.kb #sheet{padding-bottom:12px}
 #toast span{flex:1}
 
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-@media (min-height:780px){.moon{width:188px;height:188px}.act{min-height:144px}}
-@media (max-height:720px){.moon{width:118px;height:118px;margin-bottom:-2px}.hero-time{font-size:clamp(52px,16vw,64px)}.hero-sub{font-size:17px;margin-top:2px}
-  .facts{margin-top:8px;font-size:14.5px}.day{margin-top:10px}.day-sum{font-size:13.5px}.act{min-height:104px;border-radius:26px}.act span{font-size:23px}.act svg{width:32px;height:32px}.controls{padding-top:12px}}
+@media (min-height:780px){.moon{width:188px;height:188px}.act{min-height:112px}}
+@media (max-height:720px){.moon{width:80px;height:80px;margin-bottom:0}.hero-time{font-size:clamp(52px,16vw,64px)}.hero-sub{font-size:17px;margin-top:2px}
+  .facts{margin-top:8px;font-size:14.5px}.day{margin-top:10px}.day-sum{font-size:13.5px}.act{min-height:84px;border-radius:26px}.slp{min-height:50px;margin-top:8px}.acts{gap:8px}.act span{font-size:23px}.act svg{width:32px;height:32px}.controls{padding-top:12px}}
 </style>
 </head>
 <body>
@@ -226,7 +258,7 @@ body.kb #sheet{padding-bottom:12px}
   <header class="top">
     <div class="brand">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M14.6 3.2A9 9 0 1 0 20.8 15 7.2 7.2 0 0 1 14.6 3.2Z"/></svg>
-      <span id="brandName">Baby Feed Tracker</span>
+      <span id="brandName">Baby Feed Tracker</span><small id="brandAge"></small>
     </div>
   </header>
   <div id="notices"></div>
@@ -259,6 +291,7 @@ body.kb #sheet{padding-bottom:12px}
           <span>Nappy</span>
         </button>
       </div>
+      <div id="sleepBox"></div>
     </section>
   </main>
 
@@ -282,7 +315,7 @@ body.kb #sheet{padding-bottom:12px}
 
 <script>
 'use strict';
-const VERSION = '3.0.0';
+const VERSION = '3.1.0';
 const SITE = 'babyfeedtracker.co.uk';
 const ON_SITE = location.hostname === SITE;
 // The old address (Milk Run on GitHub Pages) keeps working, and offers to move each phone to the site.
@@ -305,7 +338,7 @@ const store = {
   set(k, v) { try { localStorage.setItem('milkrun.' + k, JSON.stringify(v)); return true; } catch (e) { return false; } },
 };
 let saveFailed = false;
-const DEFAULT_CFG = { name: '', every: 180, nappy: 180, alerts: true, lead: 0, nudge: 15, alarm: false, u: 0 };
+const DEFAULT_CFG = { name: '', born: '', every: 180, nappy: 180, alerts: true, lead: 0, nudge: 15, alarm: false, u: 0 };
 let S = store.get('state', null) || { v: 1, ev: {}, act: null, actU: 0, cfg: {}, al: { due: null, nudge: null, u: 0 } };
 S.cfg = Object.assign({}, DEFAULT_CFG, S.cfg);
 S.al = S.al || { due: null, nudge: null, u: 0 };
@@ -342,6 +375,10 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : (many || one + 's')}`;
 const live = () => Object.values(S.ev).filter(e => !e.x);
 const feeds = () => live().filter(e => e.k === 'f').sort((a, b) => b.s - a.s);
 const nappies = () => live().filter(e => e.k === 'n').sort((a, b) => b.s - a.s);
+const sleeps = () => live().filter(e => e.k === 's').sort((a, b) => b.s - a.s);
+const asleep = () => sleeps().filter(e => !e.e);   // a sleep with no end is still going
+const growth = () => live().filter(e => e.k === 'g').sort((a, b) => b.s - a.s);
+const KINDS = { f: 'Feed', n: 'Nappy', s: 'Sleep', g: 'Measurements' };
 const sideMs = (g, side, end) => (g || []).filter(x => x[0] === side).reduce((t, x) => t + ((x[2] || end || Date.now()) - x[1]), 0);
 const isDry = n => !n.w && !n.d;
 function nextDue() { const f = feeds()[0]; return f ? f.s + S.cfg.every * MIN : null; }
@@ -359,6 +396,30 @@ function feedText(f) {
   return breast && bottle ? `${breast}, then ${bottle}` : breast || bottle;
 }
 function nappyText(n) { return isDry(n) ? 'Clean and dry' : n.w && n.d ? 'Wet and dirty' : n.d ? 'Dirty' : 'Wet'; }
+
+// Time asleep between two moments. Overlapping sleeps (both phones tapped Sleep) count once.
+function sleepMs(from, to, list = sleeps()) {
+  let t = 0, end = from;
+  for (const e of list.slice().sort((a, b) => a.s - b.s)) {
+    const a = Math.max(e.s, end), b = Math.min(e.e || Date.now(), to);
+    if (b > a) { t += b - a; end = b; }
+  }
+  return t;
+}
+const kg = g => (g / 1000).toFixed(3).replace(/0$/, '');
+const lbOz = g => { const oz = Math.round(g / 28.349523); return `${Math.floor(oz / 16)} lb ${oz % 16} oz`; };
+function growthText(e) {
+  return [e.wt && `${kg(e.wt)} kg (${lbOz(e.wt)})`, e.len && `length ${e.len / 10} cm`, e.hd && `head ${e.hd / 10} cm`].filter(Boolean).join(', ');
+}
+function ageText(at = Date.now()) {
+  const b = new Date(`${S.cfg.born}T00:00`), a = new Date(at);
+  if (!S.cfg.born || !isFinite(b) || a < b) return '';
+  const days = Math.round((new Date(a).setHours(0, 0, 0, 0) - b) / DAY);
+  if (days < 14) return plural(days, 'day');
+  if (days < 84) return plural(Math.floor(days / 7), 'week');
+  const m = (a.getFullYear() - b.getFullYear()) * 12 + a.getMonth() - b.getMonth() - (a.getDate() < b.getDate() ? 1 : 0);
+  return m < 24 ? plural(m, 'month') : plural(Math.floor(m / 12), 'year');
+}
 
 /* ---------- commits ---------- */
 function commit(wait = 250) { S.u = Date.now(); L.dirty = true; save(); render(); flushSoon(wait); }
@@ -378,8 +439,24 @@ function putEvent(e, msg, prev) {
 function deleteEvent(id) {
   const old = S.ev[id]; if (!old) return;
   setEv(Object.assign({}, old, { x: 1 })); commit();
-  toast(old.k === 'n' ? 'Nappy deleted.' : 'Feed deleted.', () => { setEv(Object.assign({}, old, { x: 0 })); commit(); });
+  toast(`${KINDS[old.k] || 'Entry'} deleted.`, () => { setEv(Object.assign({}, old, { x: 0 })); commit(); });
 }
+// One tap starts a sleep, the next ends it, on either phone.
+function toggleSleep() {
+  const open = asleep(), now = Date.now();
+  if (!open.length) {
+    const e = { i: rid(), k: 's', s: now, e: 0 };
+    setEv(e); commit();
+    return toast('Sleep started.', () => { setEv(Object.assign({}, e, { x: 1 })); commit(); });
+  }
+  const first = open[open.length - 1];
+  if (now - first.s > LONG_SLEEP) return openSleep(first);   // probably forgotten: ask for the real time
+  const olds = open.map(e => Object.assign({}, e));
+  for (const e of olds) setEv(Object.assign({}, e, { e: Math.max(now, e.s) }));
+  commit();
+  toast(`Slept ${fmt.short(Math.max(0, now - first.s))}.`, () => { for (const e of olds) setEv(Object.assign({}, e)); commit(); });
+}
+const LONG_SLEEP = 14 * HOUR;
 function cfgChanged(wait) { S.cfg.u = stamp(S.cfg); L.cfgDirty = true; commit(wait); }
 
 /* ---------- views ---------- */
@@ -395,6 +472,7 @@ function go(to) {
 }
 function render() {
   $('#brandName').textContent = S.cfg.name.trim() || 'Baby Feed Tracker';
+  $('#brandAge').textContent = ageText();
   renderNotices();
   if (view === 'now') renderNow();
   else if (view === 'history') renderHistory();
@@ -454,7 +532,18 @@ function renderNow() {
     facts.push(`<a class="alarm" href="shortcuts://run-shortcut?name=${encodeURIComponent('Feed Alarm')}&input=text&text=${encodeURIComponent(at)}">${ALARM_ICON}Set iPhone alarm for ${at}</a>`);
   }
   setHTML($('#facts'), facts.join(''));
+  renderSleep(now);
   renderDay(now);
+}
+const SLEEP_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11h7l-7 8h7M14 5h6l-6 7h6"/></svg>';
+function renderSleep(now) {
+  const open = asleep(), first = open[open.length - 1], last = sleeps()[0];
+  let title = 'Sleep', note = 'Tap when asleep';
+  if (first) {
+    title = `Asleep ${fmt.short(now - first.s)}`;
+    note = now - first.s > LONG_SLEEP ? '<span style="color:var(--rose)">Awake? Set the time</span>' : `Since ${fmt.hm(first.s)}<br>Tap when awake`;
+  } else if (last && now - last.e < DAY) note = `Awake ${fmt.short(now - last.e)}`;
+  setHTML($('#sleepBox'), `<button class="slp${first ? ' on' : ''}" data-act="sleep">${SLEEP_ICON}<b>${title}</b><small>${note}</small></button>`);
 }
 
 function moonPath(f) {
@@ -470,10 +559,15 @@ function renderDay(now) {
   const marks = [0, 6, 12, 18].map(h => { const d = new Date(now); d.setHours(h, 0, 0, 0); let t = d.getTime(); if (t > now) t -= DAY; return { t, h }; });
   let bars = marks.map(m => `<i class="tick" style="left:${pos(m.t)}%"></i>`).join('');
   let ml = 0, nf = 0, wet = 0, dirty = 0, dry = 0;
+  for (const e of sleeps()) {
+    const a = Math.max(e.s, from), b = Math.min(e.e || now, now);
+    if (b > a) bars += `<i class="m-sleep" style="left:${pos(a)}%;width:${((b - a) / DAY * 100).toFixed(2)}%"></i>`;
+  }
+  const slept = sleepMs(from, now);
   for (const e of live()) {
     if (e.s < from || e.s > now) continue;
     if (e.k === 'n') { bars += `<i class="${isDry(e) ? 'm-dry' : 'm-nap'}" style="left:${pos(e.s)}%"></i>`; wet += e.w ? 1 : 0; dirty += e.d ? 1 : 0; dry += isDry(e) ? 1 : 0; }
-    else { nf++; ml += e.b || 0; bars += `<i class="m-feed" style="left:${pos(e.s)}%"></i>`; }
+    else if (e.k === 'f') { nf++; ml += e.b || 0; bars += `<i class="m-feed" style="left:${pos(e.s)}%"></i>`; }
   }
   const ticks = marks.map(m => `<span style="left:${Math.min(96, Math.max(4, (m.t - from) / DAY * 100)).toFixed(2)}%">${pad(m.h)}:00</span>`).join('');
   if (!live().length) return setHTML($('#day'), '');
@@ -482,7 +576,8 @@ function renderDay(now) {
     sum = `Last 24 hours: ${plural(nf, 'feed')}${ml ? `, ${ml} ml` : ''}.`;
     if (wet || dirty || dry) sum += ` Nappies: ${wet} wet, ${dirty} dirty${dry ? `, ${dry} clean` : ''}.`;
   }
-  setHTML($('#day'), `<div class="strip" role="img" aria-label="Feeds and nappies over the last 24 hours">${bars}</div><div class="ticks" aria-hidden="true">${ticks}</div>${sum ? `<p class="day-sum">${sum}</p>` : ''}`);
+  if (slept >= MIN) sum = `${sum || 'Last 24 hours:'} ${sum ? 'Asleep' : 'asleep'} ${fmt.short(slept)}.`;
+  setHTML($('#day'), `<div class="strip" role="img" aria-label="Feeds, nappies and sleep over the last 24 hours">${bars}</div><div class="ticks" aria-hidden="true">${ticks}</div>${sum ? `<p class="day-sum">${sum}</p>` : ''}`);
 }
 
 /* ---------- history ---------- */
@@ -492,20 +587,74 @@ function findDupes(evs) {
   for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length && list[j].s - list[i].s <= 10 * MIN; j++) {
     const a = list[i], b = list[j];
     if (a.k !== b.k || !a.by || !b.by || a.by === b.by) continue;
-    const same = a.k === 'n' ? (!!a.w === !!b.w && !!a.d === !!b.d) : (Math.abs((a.b || 0) - (b.b || 0)) <= 5 && (a.m || 'f') === (b.m || 'f'));
+    const same = a.k === 's' ? Math.abs((a.e || 0) - (b.e || 0)) <= 10 * MIN : a.k === 'g' ? growthText(a) === growthText(b) : a.k === 'n' ? (!!a.w === !!b.w && !!a.d === !!b.d) : (Math.abs((a.b || 0) - (b.b || 0)) <= 5 && (a.m || 'f') === (b.m || 'f'));
     if (same) { out.add(a.i); out.add(b.i); }
   }
   return out;
 }
+/* ---------- trends ---------- */
+const dayStart = (t, add = 0) => { const d = new Date(t); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + add); return d.getTime(); };
+// Totals for the last n calendar days, oldest first. Today is the last one and is still running.
+function dayTotals(n) {
+  const now = Date.now(), all = live(), sl = sleeps(), out = [];
+  for (let i = n - 1; i >= 0; i--) {
+    const t = dayStart(now, -i), end = dayStart(now, 1 - i), d = { t, today: !i, feeds: 0, breast: 0, milk: 0, nappy: 0, wet: 0, dirty: 0, sleep: sleepMs(t, end, sl) };
+    for (const e of all) {
+      if (e.s < t || e.s >= end) continue;
+      if (e.k === 'f') { d.feeds++; d.milk += e.b || 0; if (e.g && e.g.length) d.breast++; }
+      else if (e.k === 'n') { if (!isDry(e)) d.nappy++; d.wet += e.w ? 1 : 0; d.dirty += e.d ? 1 : 0; }
+    }
+    out.push(d);
+  }
+  return out;
+}
+// Averages leave out today and the day logging started, because both are part days.
+const firstDay = k => { const l = live().filter(e => e.k === k); return l.length ? dayStart(Math.min(...l.map(e => e.s))) : Infinity; };
+const fullDays = (days, k) => { const f = firstDay(k); return days.filter(d => !d.today && d.t > f); };
+const mean = (days, key) => days.reduce((t, d) => t + d[key], 0) / days.length;
+const one = n => String(Math.round(n * 10) / 10);
+let trend = 'milk';
+function trendHTML() {
+  const has = k => live().some(e => e.k === k), opts = [];
+  if (has('f')) opts.push(['milk', 'Milk']);
+  if (has('n')) opts.push(['nappy', 'Nappies']);
+  if (has('s')) opts.push(['sleep', 'Sleep']);
+  if (growth().some(e => e.wt)) opts.push(['weight', 'Weight']);
+  if (!opts.length) return '';
+  const cur = opts.some(o => o[0] === trend) ? trend : opts[0][0];
+  return `<section class="trend" aria-label="Trends"><div class="chips">${opts.map(([v, l]) => `<button class="chip" data-act="trend" data-v="${v}" aria-pressed="${v === cur}">${l}</button>`).join('')}</div>${cur === 'weight' ? weightHTML() : barsHTML(cur)}</section>`;
+}
+function barsHTML(key) {
+  const days = dayTotals(7), k = { milk: 'f', nappy: 'n', sleep: 's' }[key], full = fullDays(days, k), max = Math.max(1, ...days.map(d => d[key]));
+  const val = v => key !== 'sleep' ? String(v) : v < MIN ? '0' : v < HOUR ? `${Math.round(v / MIN)}m` : `${one(v / HOUR)}h`;
+  const name = d => d.today ? 'Today' : new Date(d.t).toLocaleDateString('en-GB', { weekday: 'short' });
+  const title = { milk: 'Milk each day, ml', nappy: 'Wet and dirty nappies each day', sleep: 'Sleep each day, hours' }[key];
+  const avg = !full.length ? 'Averages start after the first full day.' : 'Average: ' + (key === 'milk' ? `${Math.round(mean(full, 'milk'))} ml over ${one(mean(full, 'feeds'))} feeds a day.` : key === 'nappy' ? `${one(mean(full, 'wet'))} wet and ${one(mean(full, 'dirty'))} dirty a day.` : `${fmt.short(mean(full, 'sleep'))} a day.`);
+  const c = { milk: 'butter', nappy: 'mint', sleep: 'sky' }[key];
+  return `<h2>${title}</h2><p>${avg}</p><div class="bars" style="--c:var(--${c})" role="img" aria-label="${days.map(d => `${name(d)} ${val(d[key])}`).join(', ')}">${days.map(d => `<div class="${d.today ? 'now' : ''}"><div class="plot">${val(d[key])}${d[key] ? `<i style="height:${Math.max(3, d[key] / max * 80).toFixed(1)}px"></i>` : ''}</div><span>${name(d)}</span></div>`).join('')}</div>`;
+}
+const shortDate = t => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+function weightHTML() {
+  const w = growth().filter(e => e.wt).reverse(), a = w[0], z = w[w.length - 1], p = w[w.length - 2];
+  let note = `${kg(z.wt)} kg (${lbOz(z.wt)}) on ${shortDate(z.s)}.`;
+  if (p) { const ch = z.wt - p.wt; note += ` ${ch ? `${ch > 0 ? 'Up' : 'Down'} ${Math.abs(ch)} g` : 'No change'} since ${shortDate(p.s)}.`; }
+  if (w.length < 2 || z.s === a.s) return `<h2>Weight, kg</h2><p>${note} A chart appears after the second weight.</p>`;
+  const lo = Math.min(...w.map(e => e.wt)), hi = Math.max(...w.map(e => e.wt)), X = e => 24 + (e.s - a.s) / (z.s - a.s) * 272, Y = e => 92 - (hi > lo ? (e.wt - lo) / (hi - lo) : .5) * 64;
+  const lab = (e, anchor) => `<text x="${X(e) + (anchor === 'start' ? -8 : 8)}" y="${Y(e) - 12}" text-anchor="${anchor}" fill="var(--milk)" font-size="13" font-weight="700">${kg(e.wt)}</text><text x="${X(e) + (anchor === 'start' ? -8 : 8)}" y="120" text-anchor="${anchor}" fill="var(--dusk)" font-size="12.5">${shortDate(e.s)}</text>`;
+  return `<h2>Weight, kg</h2><p>${note}</p><svg viewBox="0 0 320 126" role="img" aria-label="${w.map(e => `${shortDate(e.s)} ${kg(e.wt)} kg`).join(', ')}"><line x1="8" x2="312" y1="103" y2="103" stroke="var(--line)"/><polyline points="${w.map(e => `${X(e).toFixed(1)},${Y(e).toFixed(1)}`).join(' ')}" fill="none" stroke="var(--sky)" stroke-width="2" stroke-linejoin="round"/>${w.map(e => `<circle cx="${X(e).toFixed(1)}" cy="${Y(e).toFixed(1)}" r="4.5" fill="var(--sky)" stroke="var(--ink-2)" stroke-width="2"/>`).join('')}${lab(a, 'start')}${lab(z, 'end')}</svg>`;
+}
+
 function renderHistory() {
-  const evs = live().sort((a, b) => b.s - a.s), fl = evs.filter(e => e.k === 'f'), dupes = findDupes(evs);
-  let html = `<h1 class="page-title">History</h1><div class="add-row"><button class="btn" data-act="feed">Add feed</button><button class="btn" data-act="nappy">Add nappy</button></div>`;
-  if (!evs.length) { setHTML($('#v-history'), html + '<p class="empty">Nothing logged yet. Feeds and nappies show up here, newest first. Tap one to change it.</p>'); return; }
+  const evs = live().filter(e => KINDS[e.k]).sort((a, b) => b.s - a.s), fl = evs.filter(e => e.k === 'f'), sl = sleeps(), dupes = findDupes(evs);
+  let html = `<h1 class="page-title">History</h1><div class="add-row"><button class="btn" data-act="feed">Add feed</button><button class="btn" data-act="nappy">Add nappy</button><button class="btn" data-act="addSleep">Add sleep</button><button class="btn" data-act="addGrowth">Add weight or size</button></div>${trendHTML()}`;
+  if (!evs.length) { setHTML($('#v-history'), html + '<p class="empty">Nothing logged yet. Everything you log shows up here, newest first. Tap one to change it.</p>'); return; }
   let cur = '', group = [];
   const flush = () => {
     if (!group.length) return;
-    const gf = group.filter(e => e.k === 'f'), ml = gf.reduce((t, e) => t + (e.b || 0), 0), nn = group.length - gf.length;
-    html += `<div class="daygroup"><div class="dayhead"><h2>${cur}</h2><span>${plural(gf.length, 'feed')}${ml ? `, ${ml} ml` : ''}, ${plural(nn, 'nappy', 'nappies')}</span></div>`;
+    const gf = group.filter(e => e.k === 'f'), ml = gf.reduce((t, e) => t + (e.b || 0), 0), nn = group.filter(e => e.k === 'n').length;
+    const slept = sleepMs(dayStart(group[0].s), dayStart(group[0].s, 1), sl);
+    const sum = [gf.length && plural(gf.length, 'feed'), ml && `${ml} ml`, nn && plural(nn, 'nappy', 'nappies'), slept >= MIN && `${fmt.short(slept)} asleep`].filter(Boolean).join(', ');
+    html += `<div class="daygroup"><div class="dayhead"><h2>${cur}</h2><span>${sum}</span></div>`;
     for (const e of group) html += entryRow(e, fl, dupes);
     html += '</div>'; group = [];
   };
@@ -516,6 +665,8 @@ function renderHistory() {
 function entryRow(e, fl, dupes) {
   let dot = 'n', ti = 'Nappy', de = '', gap = '';
   if (e.k === 'n') { de = nappyText(e); if (isDry(e)) { dot = 'c'; ti = 'Nappy check'; } }
+  else if (e.k === 's') { dot = 's'; ti = 'Sleep'; de = e.e ? `Until ${fmt.hm(e.e)}` : 'Still asleep'; gap = fmt.short((e.e || Date.now()) - e.s); }
+  else if (e.k === 'g') { dot = 'g'; ti = 'Measurements'; de = growthText(e); }
   else {
     const breast = e.g && e.g.length;
     dot = breast ? 'br' : 'f'; ti = breast ? 'Breastfeed' : 'Feed'; de = feedText(e) || 'No amount recorded';
@@ -534,7 +685,8 @@ function renderSettings() {
   <h1 class="page-title">Settings</h1>
   <h2>Baby</h2>
   <div class="row"><label for="cfgName">Name</label><input id="cfgName" class="text" type="text" autocomplete="off" placeholder="Optional" value="${esc(c.name)}" maxlength="24"></div>
-  <p class="note">Shown at the top of the app.</p>
+  <div class="row"><label for="cfgBorn">Date of birth</label><input id="cfgBorn" class="text" type="date" value="${esc(c.born)}" max="${fmt.date(Date.now())}"></div>
+  <p class="note">Optional. The name and age show at the top of the app and on the report.</p>
 
   <h2>Timing</h2>
   <div class="row"><span class="lbl">Feed every</span><div class="step"><button data-act="cfgStep" data-k="every" data-d="-15" aria-label="Shorter">−</button><output>${fmt.every(c.every)}</output><button data-act="cfgStep" data-k="every" data-d="15" aria-label="Longer">+</button></div></div>
@@ -572,6 +724,7 @@ function renderSettings() {
   </ol>
 
   <h2>Your data</h2>
+  <div class="btns"><button class="btn primary" data-act="report">Report for a midwife or GP (PDF)</button></div>
   <div class="btns"><button class="btn" data-act="export" data-fmt="csv">Export CSV</button><button class="btn" data-act="export" data-fmt="json">Back up</button><button class="btn" data-act="restore">Restore</button></div>
   <div class="btns"><button class="btn danger" data-act="erase">Delete everything</button></div>
   <input id="restoreFile" type="file" accept="application/json,.json" hidden>
@@ -670,7 +823,7 @@ function openSheet(kind, title, saveLabel, body) {
   sh.innerHTML = `<div class="grab" aria-hidden="true"></div>
     <div class="sh-head"><button class="sh-cancel" data-act="close">Cancel</button><h2 id="sheetTitle">${title}</h2><button class="sh-save" data-act="save">Save</button></div>
     ${body}
-    <div class="actions"><button class="btn primary block" data-act="save">${saveLabel}</button>${F.id && !F.isNew ? `<button class="btn danger" data-act="del">Delete ${kind === 'nappy' ? 'nappy' : 'feed'}</button>` : ''}</div>`;
+    <div class="actions"><button class="btn primary block" data-act="save">${saveLabel}</button>${F.id && !F.isNew ? `<button class="btn danger" data-act="del">Delete ${{ nappy: 'nappy', sleep: 'sleep', growth: 'measurements' }[kind] || 'feed'}</button>` : ''}</div>`;
   document.body.classList.add('sheet-open');
   $('#toast').classList.remove('show');
   sh.scrollTop = 0;
@@ -692,10 +845,11 @@ function closeSheet() {
   document.body.classList.remove('sheet-open'); F = {};
   if (reloadPending) location.reload();
 }
-const whenHTML = t => `<div class="when"><input id="wDate" class="text" type="date" value="${fmt.date(t)}" max="${fmt.date(Date.now())}" aria-label="Date"><input id="wTime" class="text" type="time" value="${fmt.time(t)}" aria-label="Time"></div>
+const pickHTML = (t, p, what) => `<div class="when"><input id="${p}Date" class="text" type="date" value="${fmt.date(t)}" max="${fmt.date(Date.now())}" aria-label="${what}date"><input id="${p}Time" class="text" type="time" value="${fmt.time(t)}" aria-label="${what}time"></div>`;
+const whenHTML = t => `${pickHTML(t, 'w', '')}
   <div class="when-meta"><p class="rel" id="whenRel"></p><button class="btn sm" data-act="whenNow">Set to now</button></div>`;
-function readWhen() {
-  const d = $('#wDate') && $('#wDate').value, t = $('#wTime') && $('#wTime').value;
+function readWhen(p = 'w') {
+  const d = $(`#${p}Date`) && $(`#${p}Date`).value, t = $(`#${p}Time`) && $(`#${p}Time`).value;
   if (!d || !t) return NaN;
   const v = new Date(`${d}T${t}`).getTime();
   // A time later than now on today's date means last night.
@@ -704,6 +858,12 @@ function readWhen() {
 function updateRel() {
   const el = $('#whenRel'); if (!el) return;
   const t = readWhen(), now = Date.now();
+  if (F.kind === 'sleep') {
+    const bad = sleepProblem(), end = F.open ? now : readWhen('e');
+    el.classList.toggle('warn', !!bad);
+    el.textContent = bad || `${F.open ? 'Asleep for' : 'Slept'} ${fmt.short(end - t)}.`;
+    return;
+  }
   el.classList.toggle('warn', t > now + MIN);
   if (!isFinite(t)) el.textContent = 'Pick a date and time.';
   else if (t > now + MIN) el.textContent = 'That time is in the future.';
@@ -739,6 +899,40 @@ function openNappy(e) {
     <h3>When</h3>${whenHTML(e.s)}`);
   updateRel();
 }
+function openSleep(e) {
+  const isNew = !e, now = Date.now();
+  e = e || { i: rid(), k: 's', s: now - HOUR, e: now };
+  F = { kind: 'sleep', id: e.i, isNew, ev: e, open: !e.e };
+  openSheet('sleep', isNew ? 'Sleep' : 'Edit sleep', isNew ? 'Save sleep' : 'Save changes', `
+    <h3>Fell asleep</h3>${pickHTML(e.s, 'w', 'Fell asleep, ')}
+    <h3>Woke up</h3><div id="wokeBox"${F.open ? ' hidden' : ''}>${pickHTML(e.e || now, 'e', 'Woke up, ')}</div>
+    <div class="chips" style="margin-top:10px"><button class="chip" data-act="stillAsleep" aria-pressed="${F.open}">Still asleep</button></div>
+    <p class="rel" id="whenRel" style="margin-top:14px"></p>`);
+  updateRel();
+}
+function sleepProblem() {
+  const s = readWhen(), e = F.open ? Date.now() : readWhen('e');
+  if (!isFinite(s) || !isFinite(e)) return 'Pick a date and time.';
+  if (s > Date.now() + MIN || e > Date.now() + MIN) return 'That time is in the future.';
+  if (!F.open && e <= s) return 'The wake time is before the sleep started.';
+  if (!F.open && e - s > DAY) return 'That\u2019s more than 24 hours. Check the dates.';
+  return '';
+}
+function openGrowth(e) {
+  const isNew = !e;
+  e = e || { i: rid(), k: 'g', s: Date.now() };
+  F = { kind: 'growth', id: e.i, isNew, ev: e };
+  const box = (id, label, val, ph, cls = '') => `<div class="${cls}"><label for="${id}">${label}</label><input id="${id}" class="text" type="text" inputmode="decimal" maxlength="6" autocomplete="off" value="${val}" placeholder="${ph}"></div>`;
+  openSheet('growth', isNew ? 'Weight and size' : 'Edit measurements', isNew ? 'Save measurements' : 'Save changes', `
+    <p class="note">Fill in whichever you have.</p>
+    <div class="measure">${box('gWt', 'Weight, kg', e.wt ? kg(e.wt) : '', '4.25', 'wide')}${box('gLen', 'Length, cm', e.len ? e.len / 10 : '', '55')}${box('gHd', 'Head, cm', e.hd ? e.hd / 10 : '', '38')}</div>
+    <p class="hint" id="gHint"></p>
+    <h3>When</h3>${whenHTML(e.s)}`);
+  updateRel(); updateGrowth();
+}
+// Reads a measurement box. Empty is 0, anything that isn't a number is NaN.
+const readNum = id => { const v = $('#' + id).value.trim().replace(',', '.'); return v ? Number(v) : 0; };
+function updateGrowth() { const v = readNum('gWt'); $('#gHint').textContent = v >= .3 && v <= 30 ? lbOz(v * 1000) : ''; }
 function readAmount() { const v = parseInt(($('#amt') || {}).value, 10); return isFinite(v) ? v : 0; }
 function updateScoops() {
   const ml = readAmount(), el = $('#scoops'); if (!el) return;
@@ -747,6 +941,12 @@ function updateScoops() {
 }
 function saveSheet() {
   const s = readWhen();
+  if (F.kind === 'sleep') {
+    const bad = sleepProblem(); if (bad) return toast(bad);
+    const e = Object.assign({}, F.ev, { s, e: F.open ? 0 : readWhen('e') }), prev = F.isNew ? null : S.ev[F.id], msg = F.isNew ? 'Sleep saved.' : 'Changes saved.';
+    delete e.x;
+    closeSheet(); return putEvent(e, msg, prev);
+  }
   if (!isFinite(s)) return toast('Pick a date and time.');
   if (s > Date.now() + MIN) return toast('That time is in the future.');
   const prev = F.isNew ? null : S.ev[F.id];
@@ -758,6 +958,16 @@ function saveSheet() {
     else e.e = s;
     delete e.x;
     const msg = F.isNew ? 'Feed saved.' : 'Changes saved.';
+    closeSheet(); putEvent(e, msg, prev);
+  } else if (F.kind === 'growth') {
+    const wt = readNum('gWt'), len = readNum('gLen'), hd = readNum('gHd');
+    if (!wt && !len && !hd) return toast('Enter at least one measurement.');
+    if (wt !== 0 && !(wt >= .3 && wt <= 30)) return toast('Enter the weight in kg, like 4.25.');
+    if (len !== 0 && !(len >= 20 && len <= 130)) return toast('Enter the length in cm, like 55.');
+    if (hd !== 0 && !(hd >= 15 && hd <= 65)) return toast('Enter the head size in cm, like 38.');
+    const e = Object.assign({}, F.ev, { s, wt: Math.round(wt * 1000), len: Math.round(len * 10), hd: Math.round(hd * 10) });
+    delete e.x;
+    const msg = F.isNew ? 'Measurements saved.' : 'Changes saved.';
     closeSheet(); putEvent(e, msg, prev);
   } else {
     const t = F.type;
@@ -786,6 +996,13 @@ const ACT = {
   go: el => go(el.dataset.to),
   feed: () => openFeed(),
   nappy: () => openNappy(),
+  sleep: () => toggleSleep(),
+  addSleep: () => openSleep(),
+  addGrowth: () => openGrowth(),
+  stillAsleep: el => { F.open = !F.open; el.setAttribute('aria-pressed', String(F.open)); $('#wokeBox').hidden = F.open; updateRel(); },
+  trend: el => { trend = el.dataset.v; renderHistory(); },
+  report: () => openReport(),
+  reportGo: el => { closeSheet(); makeReport(Number(el.dataset.v)); },
   close: () => closeSheet(),
   save: () => saveSheet(),
   hideInstall: () => { L.hideInstall = true; save(); renderNotices(); },
@@ -796,7 +1013,7 @@ const ACT = {
   milk: el => { F.milk = el.dataset.v; el.parentElement.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', String(c === el))); },
   ntype: el => { F.type = el.dataset.v; el.parentElement.querySelectorAll('button').forEach(c => c.setAttribute('aria-pressed', String(c === el))); },
   whenNow: () => setWhen(Date.now()),
-  edit: el => { const e = S.ev[el.dataset.id]; if (!e) return; e.k === 'n' ? openNappy(e) : openFeed(e); },
+  edit: el => { const e = S.ev[el.dataset.id]; if (!e) return; ({ n: openNappy, s: openSleep, g: openGrowth }[e.k] || openFeed)(e); },
   del: el => { if (!F.confirmDel) { F.confirmDel = true; el.textContent = 'Tap again to delete'; return; } const id = F.id; closeSheet(); deleteEvent(id); },
   cfgStep: el => { const k = el.dataset.k, d = Number(el.dataset.d), [lo, hi] = k === 'every' ? [60, 360] : [60, 480]; S.cfg[k] = Math.min(hi, Math.max(lo, S.cfg[k] + d)); cfgChanged(1500); },
   cfgChip: el => { S.cfg[el.dataset.k] = Number(el.dataset.v); cfgChanged(1500); },
@@ -843,17 +1060,19 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('input', e => {
   if (e.target.id === 'amt') { e.target.value = e.target.value.replace(/\D/g, '').slice(0, 3); updateScoops(); }
-  else if (e.target.id === 'wTime' || e.target.id === 'wDate') updateRel();
+  else if (/^[we](Time|Date)$/.test(e.target.id)) updateRel();
+  else if (e.target.id === 'gWt') updateGrowth();
 });
 document.addEventListener('focusin', e => { if (e.target.id === 'amt') setTimeout(() => { try { e.target.select(); } catch (x) {} }, 0); });
 document.addEventListener('change', e => {
   const t = e.target;
-  if (t.id === 'wTime' || t.id === 'wDate') {
-    const v = readWhen();
-    if (isFinite(v) && $('#wDate').value !== fmt.date(v)) $('#wDate').value = fmt.date(v);
+  if (/^[we](Time|Date)$/.test(t.id)) {
+    const p = t.id[0], v = readWhen(p), box = $(`#${p}Date`);
+    if (isFinite(v) && box.value !== fmt.date(v)) box.value = fmt.date(v);
     updateRel();
   } else if (t.id === 'cfgAlerts' || t.id === 'cfgAlarm') { S.cfg[t.id === 'cfgAlerts' ? 'alerts' : 'alarm'] = t.checked; cfgChanged(); }
   else if (t.id === 'cfgName') { S.cfg.name = t.value.trim().slice(0, 24); cfgChanged(); }
+  else if (t.id === 'cfgBorn') { S.cfg.born = t.value && t.value <= fmt.date(Date.now()) ? t.value : ''; cfgChanged(); }
   else if (t.id === 'restoreFile' && t.files[0]) restoreData(t.files[0]);
 });
 document.addEventListener('keydown', e => {
@@ -1480,12 +1699,80 @@ function exportData(kind) {
   const stamp = new Date().toISOString().slice(0, 10);
   if (kind === 'json') return shareOrDownload(`baby-feed-tracker-backup-${stamp}.json`, 'application/json', JSON.stringify({ app: 'milkrun', v: 1, exported: new Date().toISOString(), cfg: S.cfg, ev: Object.values(S.ev) }, null, 1));
   const iso = t => `${fmt.date(t)} ${fmt.time(t)}`;
-  const rows = [['type', 'time', 'bottle_ml', 'milk', 'wet', 'dirty', 'clean_and_dry', 'breast_left_min', 'breast_right_min']];
+  const rows = [['type', 'time', 'bottle_ml', 'milk', 'wet', 'dirty', 'clean_and_dry', 'breast_left_min', 'breast_right_min', 'sleep_end', 'sleep_min', 'weight_kg', 'length_cm', 'head_cm']];
   for (const e of live().sort((a, b) => a.s - b.s)) {
-    if (e.k === 'n') rows.push(['nappy', iso(e.s), '', '', e.w ? 1 : 0, e.d ? 1 : 0, isDry(e) ? 1 : 0, '', '']);
-    else { const br = e.g && e.g.length; rows.push(['feed', iso(e.s), e.b || 0, e.b ? (e.m === 'e' ? 'expressed' : 'formula') : '', '', '', '', br ? Math.round(sideMs(e.g, 'L', e.e) / MIN) : '', br ? Math.round(sideMs(e.g, 'R', e.e) / MIN) : '']); }
+    if (e.k === 'n') rows.push(['nappy', iso(e.s), '', '', e.w ? 1 : 0, e.d ? 1 : 0, isDry(e) ? 1 : 0, '', '', '', '', '', '', '']);
+    else if (e.k === 's') rows.push(['sleep', iso(e.s), '', '', '', '', '', '', '', e.e ? iso(e.e) : '', e.e ? Math.round((e.e - e.s) / MIN) : '', '', '', '']);
+    else if (e.k === 'g') rows.push(['measurements', iso(e.s), '', '', '', '', '', '', '', '', '', e.wt ? kg(e.wt) : '', e.len ? e.len / 10 : '', e.hd ? e.hd / 10 : '']);
+    else { const br = e.g && e.g.length; rows.push(['feed', iso(e.s), e.b || 0, e.b ? (e.m === 'e' ? 'expressed' : 'formula') : '', '', '', '', br ? Math.round(sideMs(e.g, 'L', e.e) / MIN) : '', br ? Math.round(sideMs(e.g, 'R', e.e) / MIN) : '', '', '', '', '', '']); }
   }
   shareOrDownload(`baby-feed-tracker-${stamp}.csv`, 'text/csv', rows.map(r => r.join(',')).join('\n'));
+}
+// The report is made on the phone, as a small hand-written PDF, so nothing is uploaded.
+function openReport() {
+  F = { kind: 'report' };
+  infoSheet('Report', `<p class="note">A PDF with daily totals, averages and measurements, to show or send to a midwife, health visitor or GP. It\u2019s made on this phone and isn\u2019t uploaded.</p><div class="actions">${[7, 14, 28].map(n => `<button class="btn block" data-act="reportGo" data-v="${n}">Last ${n} days</button>`).join('')}</div>`, 'Cancel');
+}
+function makePdf() {
+  const W = 595, H = 842, pages = [], ctx = document.createElement('canvas').getContext('2d');
+  const map = { '\u2018': 145, '\u2019': 146, '\u201c': 147, '\u201d': 148, '\u2013': 150, '\u2014': 151 }, plain = { '\u0141': 'L', '\u0142': 'l', '\u0110': 'D', '\u0111': 'd', '\u0131': 'i' };
+  // The built-in PDF fonts cover Western European letters. Others lose their accent, or are left out.
+  const latin = str => Array.from(String(str)).map(c => { const n = c.codePointAt(0); if (map[c]) return String.fromCharCode(map[c]); if ((n > 31 && n < 127) || (n > 160 && n < 256)) return c; return plain[c] || c.normalize('NFD').replace(/[^ -~]/g, ''); }).join('').trim();
+  const width = (str, size, bold) => { ctx.font = `${bold ? 'bold ' : ''}${size * 10}px Helvetica, Arial, sans-serif`; return ctx.measureText(str).width / 10; };
+  const add = op => pages[pages.length - 1].push(op);
+  return {
+    W, H, latin,
+    page: () => pages.push([]),
+    text(x, y, str, { size = 10, bold = false, right = false, grey = false } = {}) { str = latin(str); if (right) x -= width(str, size, bold); add(`${grey ? '0.4' : '0.1'} g BT /${bold ? 'B' : 'R'} ${size} Tf ${x.toFixed(2)} ${(H - y).toFixed(2)} Td (${str.replace(/[\\()]/g, '\\$&')}) Tj ET`); },
+    rule(y, x1 = 48, x2 = W - 48) { add(`0.8 G 0.6 w ${x1} ${H - y} m ${x2} ${H - y} l S`); },
+    bytes() {
+      const objs = ['<</Type/Catalog/Pages 2 0 R>>', `<</Type/Pages/Count ${pages.length}/Kids[${pages.map((_, i) => `${5 + i * 2} 0 R`).join(' ')}]>>`];
+      for (const f of ['Helvetica', 'Helvetica-Bold']) objs.push(`<</Type/Font/Subtype/Type1/BaseFont/${f}/Encoding/WinAnsiEncoding>>`);
+      pages.forEach((p, i) => { const c = p.join('\n'); objs.push(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${W} ${H}]/Resources<</Font<</R 3 0 R/B 4 0 R>>>>/Contents ${6 + i * 2} 0 R>>`, `<</Length ${c.length}>>stream\n${c}\nendstream`); });
+      let out = '%PDF-1.4\n'; const at = [];
+      objs.forEach((o, i) => { at.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+      const x = out.length;
+      out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${at.map(n => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}trailer<</Size ${objs.length + 1}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`;
+      return Uint8Array.from(out, c => c.charCodeAt(0));
+    },
+  };
+}
+function reportPdf(n) {
+  const d = makePdf(), days = dayTotals(n), now = Date.now(), long = t => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+  const f = fullDays(days, 'f'), np = fullDays(days, 'n'), sl = fullDays(days, 's'), start = { f: firstDay('f'), n: firstDay('n'), s: firstDay('s') };
+  let y = 0;
+  const room = need => { if (!y || y + need > d.H - 60) { d.page(); d.text(48, d.H - 34, 'Made with Baby Feed Tracker from entries logged by the family. Not a medical record.', { size: 8.5, grey: true }); y = 60; } };
+  const table = (heads, rows) => {
+    const head = () => { heads.forEach(([h, x], i) => d.text(x, y, h, { bold: true, right: i > 0 })); d.rule(y + 6); y += 21; };
+    room(60); head();
+    for (const r of rows) { const p = y; room(18); if (y < p) head(); r.forEach((c, i) => d.text(heads[i][1], y, c, { right: i > 0 })); y += 18; }
+  };
+  room(200);
+  d.text(48, y, `${d.latin(S.cfg.name) || 'Baby'}: feeds, nappies and sleep`, { size: 19, bold: true }); y += 20;
+  d.text(48, y, `${long(days[0].t)} to ${long(now)}${ageText() ? `. Born ${long(`${S.cfg.born}T00:00`)}, ${ageText()} old` : ''}.`, { grey: true }); y += 32;
+  d.text(48, y, 'Average for each full day', { size: 13, bold: true }); y += 20;
+  const span = l => ` (${plural(l.length, 'full day')})`, line = (a, b) => { d.text(48, y, a); d.text(150, y, b, { bold: true }); y += 17; };
+  line('Milk from bottles', f.length ? `${Math.round(mean(f, 'milk'))} ml, over ${one(mean(f, 'feeds'))} feeds${span(f)}` : 'No full days logged');
+  const fs = feeds().filter(e => e.s >= days[0].t).reverse(), gaps = fs.slice(1).map((e, i) => e.s - fs[i].s);
+  if (gaps.length) line('Time between feeds', `${fmt.short(gaps.reduce((a, b) => a + b, 0) / gaps.length)} on average, ${fmt.short(Math.max(...gaps))} at most`);
+  line('Nappies', np.length ? `${one(mean(np, 'wet'))} wet and ${one(mean(np, 'dirty'))} dirty${span(np)}` : 'No full days logged');
+  line('Sleep', sl.length ? `${fmt.short(mean(sl, 'sleep'))}${span(sl)}` : 'No full days logged');
+  if (days.some(x => x.breast)) { d.text(48, y, 'Breastfeeds are counted as feeds but have no amount.', { grey: true }); y += 17; }
+  y += 18; d.text(48, y, 'Each day', { size: 13, bold: true }); y += 22;
+  const cell = (day, k, v) => day.t < start[k] ? '-' : v;
+  table([['Date', 48], ['Feeds', 245], ['Milk, ml', 315], ['Wet', 375], ['Dirty', 435], ['Sleep', 547]], days.slice().reverse().map(x => [
+    new Date(x.t).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) + (x.today ? ' (so far)' : ''),
+    cell(x, 'f', x.feeds), cell(x, 'f', x.milk), cell(x, 'n', x.wet), cell(x, 'n', x.dirty), x.t < start.s ? '-' : x.sleep < MIN ? '0' : fmt.short(x.sleep)]));
+  const g = growth();
+  if (g.length) {
+    y += 18; room(80); d.text(48, y, 'Measurements', { size: 13, bold: true }); y += 22;
+    table([['Date', 48], ['Weight, kg', 275], ['lb and oz', 375], ['Length, cm', 460], ['Head, cm', 547]], g.map(e => [long(e.s), e.wt ? kg(e.wt) : '-', e.wt ? lbOz(e.wt) : '-', e.len ? e.len / 10 : '-', e.hd ? e.hd / 10 : '-']));
+  }
+  return d.bytes();
+}
+function makeReport(n) {
+  if (!live().length) return toast('Nothing logged yet.');
+  shareOrDownload(`baby-report-${fmt.date(Date.now())}.pdf`, 'application/pdf', reportPdf(n));
 }
 async function restoreData(file) {
   try {
@@ -1503,7 +1790,7 @@ function welcome() {
   const sh = $('#sheet'); sh.className = '';
   const paste = navigator.clipboard && navigator.clipboard.readText ? '<div class="actions" style="margin-top:0"><button class="btn block" data-act="welcomePaste">Paste invite code</button></div>' : '';
   sh.innerHTML = `<div class="grab"></div><h2 id="sheetTitle" style="font-size:26px;margin:8px 0 2px">Baby Feed Tracker</h2>
-    <p class="note">Log feeds and nappies, see when the next feed is due, and get a reminder on your phone. Share the log with your partner so you both see the same thing.</p>
+    <p class="note">Log feeds, nappies and sleep, see when the next feed is due, and get a reminder on your phone. Share the log with your partner so you both see the same thing.</p>
     <div class="actions"><button class="btn primary block" data-act="welcomeStart">Start a new log</button>${passkeys && !LEGACY ? '<button class="btn block" data-act="acctIn">Sign in with a passkey</button>' : ''}</div>
     <h3>Joining someone\u2019s log?</h3>
     ${paste}

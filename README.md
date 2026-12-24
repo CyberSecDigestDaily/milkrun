@@ -1,6 +1,6 @@
 # Baby Feed Tracker
 
-A free, night-friendly baby feed and nappy tracker: log bottle feeds and nappies with exact amounts and times, see when the next feed is due, get a reminder on your phone, and share the log with your partner.
+A free, night-friendly baby feed, nappy and sleep tracker: log bottle feeds, nappies and sleep with exact amounts and times, see when the next feed is due, get a reminder on your phone, and share the log with your partner.
 
 **Live:** https://babyfeedtracker.co.uk (formerly Milk Run, at https://cybersecdigestdaily.github.io/milkrun/, which still works and offers to move each phone over)
 
@@ -14,6 +14,10 @@ A free, night-friendly baby feed and nappy tracker: log bottle feeds and nappies
 
 - **Feed:** type the exact amount in ml, or tap a preset. Choose formula or expressed milk, and set the exact date and time. It shows the Kendamil scoop count for multiples of 30 ml.
 - **Nappy:** wet, dirty, wet and dirty, or clean and dry (a check with nothing to change), with an exact date and time.
+- **Sleep:** tap Sleep on Home when the baby falls asleep and again when they wake, on either phone. History adds or corrects a sleep with exact times. If it has run for over 14 hours, the tap asks for the real wake time.
+- **Weight and size:** weight in kg (shown in lb and oz too), length and head size, added from History.
+- **Trends:** the last 7 days of milk, nappies and sleep, and every weight, at the top of History. Averages leave out today and the first day logged, because both are part days.
+- **Report:** Settings makes a PDF of the last 7, 14 or 28 days for a midwife, health visitor or GP. It is made on the phone and not uploaded.
 - **Home:** the next feed time (last feed + the interval in Settings, default 3 hours), the nappy check due, and the last 24 hours at a glance.
 - **Reminders:** a notification when a feed is due (or 10, 15 or 30 minutes before), and another if no feed is logged after it, on every phone in the log that turned notifications on.
 - **Sharing:** invite codes work once and expire after 48 hours. Settings lists every phone in the log by name, and any one of them can be removed without affecting the rest. **Delete everything** asks whether to clear only this phone or the log for everyone.
@@ -30,7 +34,8 @@ A free, night-friendly baby feed and nappy tracker: log bottle feeds and nappies
 - Accounts: the passkey's user handle is 32 random bytes. The service gets only a hash of it (the account id). A second hash is the key that encrypts the log's secret, and the service releases that ciphertext only after checking the passkey's signature. This uses the handle rather than the WebAuthn PRF extension because not every passkey app supports PRF, while all of them return the handle. The trade-off: WebAuthn doesn't treat the handle as a secret, so someone who can read the passkey app's records and also gets the service's stored data could open the log.
 - Invites: the inviting phone makes a 12-character code (60 bits), and stores the log's secret on the service encrypted with a key derived from the code, under an id that is a hash of the code. The joining phone takes it once; then it's gone. The code itself is never sent.
 - Reminders: after a change, a phone sends the next reminder times and wording (no amounts or names) to the service. A Durable Object alarm sends them as Web Push notifications (VAPID, RFC 8291 encryption) when they fall due, retrying with backoff for up to 45 minutes and dropping subscriptions the push service says are gone. The service's VAPID key pair is generated and kept in a Durable Object.
-- Version 3.0 (Dec 2026) added passkey accounts, the phone list and the sync safety above. Version 2.0 (Dec 2026) moved to babyfeedtracker.co.uk with built-in notifications and one-time invites. Version 1.2 had moved sync from ntfy.sh, which stopped accepting publishes from web pages, to the Worker. ntfy.sh is no longer used: from Cloudflare's shared addresses it hits ntfy's per-IP daily limit even with a free-account token.
+- Entries: `k` is `f` feed, `n` nappy, `s` sleep (`e` is 0 while asleep) or `g` measurements (`wt` in g, `len` and `hd` in mm). A phone still on 3.0 stores sleep and measurements safely but shows them as feeds until it updates, which it does the next time it opens online.
+- Version 3.1 (Dec 2026) added sleep, measurements, trends and the PDF report. The Worker didn't change. Version 3.0 (Dec 2026) added passkey accounts, the phone list and the sync safety above. Version 2.0 (Dec 2026) moved to babyfeedtracker.co.uk with built-in notifications and one-time invites. Version 1.2 had moved sync from ntfy.sh, which stopped accepting publishes from web pages, to the Worker. ntfy.sh is no longer used: from Cloudflare's shared addresses it hits ntfy's per-IP daily limit even with a free-account token.
 
 ## Tests
 
