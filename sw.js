@@ -1,7 +1,7 @@
 // Baby Feed Tracker service worker: serves the app from cache so it opens instantly and offline,
 // refreshes the cache in the background, and shows feed reminders sent as Web Push notifications.
 // The sync service (/v1/ and other origins) is never cached.
-const CACHE = 'bft-3.0.0';
+const CACHE = 'bft-3.1.0';
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', e => {

@@ -1,7 +1,7 @@
 {
   "name": "Baby Feed Tracker",
   "short_name": "Feed Tracker",
-  "description": "Track feeds and nappies, get a reminder when the next feed is due, and share the log with your partner.",
+  "description": "Track feeds, nappies, sleep and growth, get a reminder when the next feed is due, and share the log with your partner.",
   "id": "./",
   "start_url": "./",
   "scope": "./",
