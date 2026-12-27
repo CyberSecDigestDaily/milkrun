@@ -1,12 +1,15 @@
 // End-to-end tests on emulated phones: sync, invites, the phone list, removing phones, upgrades from
 // 2.0.2, stuck requests, and passkey accounts (Chromium's virtual passkey app).
 //   1. npx wrangler dev --port 8787 --var DEV:1        (in sync-worker/)
-//   2. OLD=<folder with a 2.0.2 checkout> PREV=<folder with a 3.0.0 checkout> node tests/e2e.js      (needs playwright)
+//   2. OLD=<folder with a 2.0.2 checkout> PREV=<folder with a 3.0.0 or later checkout> node tests/e2e.js      (needs playwright)
 const { chromium, devices } = require('playwright');
 const http = require('http'), fs = require('fs'), path = require('path');
 const API = process.env.API || 'http://127.0.0.1:8787';
 const ROOT = path.join(__dirname, '..'), OLD = process.env.OLD, PREV = process.env.PREV;
 const TYPES = { html: 'text/html', js: 'text/javascript', webmanifest: 'application/manifest+json', png: 'image/png', svg: 'image/svg+xml' };
+// PART=sleep, dairy or sync runs one part, so they can run side by side, each with its own PORT.
+// The phones always see localhost:8765, the address the service accepts.
+const PORT = Number(process.env.PORT || 8765), PART = process.env.PART, part = n => !PART || PART === n;
 const APP = `http://localhost:8765/?api=${encodeURIComponent(API)}`;
 let serveOld = false;
 const site = http.createServer((q, a) => {
@@ -20,8 +23,8 @@ const check = (name, ok, extra) => { ok ? pass++ : fail++; console.log(ok ? 'PAS
 async function until(p, fn, arg, ms = 12000) { const t = Date.now(); for (;;) { let v; try { v = await p.evaluate(fn, arg); } catch (e) {} if (v) return v; if (Date.now() - t > ms) return v; await sleep(150); } }
 
 (async () => {
-  await new Promise(r => site.listen(8765, r));
-  const browser = await chromium.launch();
+  await new Promise(r => site.listen(PORT, r));
+  const browser = await chromium.launch({ args: [`--host-resolver-rules=MAP localhost:8765 127.0.0.1:${PORT}`] });
   async function phone(name, { hash = '', keep } = {}) {
     const ctx = keep || await browser.newContext({ ...devices['iPhone 14 Pro'], serviceWorkers: 'block' });
     if (!keep) await ctx.addInitScript(() => Object.defineProperty(navigator, 'standalone', { get: () => true }));
@@ -43,7 +46,7 @@ async function until(p, fn, arg, ms = 12000) { const t = Date.now(); for (;;) { 
   const toast = p => p.evaluate(() => document.querySelector('#toastMsg').textContent);
 
   // --- sleep, measurements, trends and the report, on two phones ---
-  {
+  if (part('sleep')) {
     const home = p => p.click('.tab[data-to="now"]'), hist = p => p.click('.tab[data-to="history"]'), text = (p, s) => p.evaluate(s => document.querySelector(s).innerText, s);
     if (PREV) serveOld = 'prev';
     const P = await phone('P'); await start(P); await feed(P, 90);
@@ -88,7 +91,7 @@ async function until(p, fn, arg, ms = 12000) { const t = Date.now(); for (;;) { 
     await P.evaluate(() => { L.hideAcct = L.hidePush = true; save(); renderNotices(); $('#toast').classList.remove('show'); });
     for (const v of ['milk', 'nappy', 'sleep', 'weight']) { await P.click(`.trend [data-v="${v}"]`); await P.waitForTimeout(100); await P.screenshot({ path: `/tmp/s-trend-${v}.png` }); }
     const saved = await P.evaluate(async () => { const got = {}; window.shareOrDownload = (n, t, c) => { got[n.split('.').pop()] = typeof c === 'string' ? c : Array.from(c); }; exportData('csv'); makeReport(28); return got; });
-    const csv = saved.csv.split('\n').map(l => l.split(',').length); check('every CSV row has the same columns', new Set(csv).size === 1 && csv[0] === 14, [...new Set(csv)]);
+    const csv = saved.csv.split('\n').map(l => l.split(',').length); check('every CSV row has the same columns', new Set(csv).size === 1 && csv[0] === 15, [...new Set(csv)]);
     fs.writeFileSync('/tmp/report.pdf', Buffer.from(saved.pdf)); check('the report is a PDF', Buffer.from(saved.pdf).toString('latin1').startsWith('%PDF-1.4') && Buffer.from(saved.pdf).toString('latin1').includes('Zo\u00eb \\(test\\) Lucja'));
     await sync(P, Q, P); check('both phones end up equal', await P.evaluate(() => digest('x')) === await Q.evaluate(() => digest('x')));
     await hist(P); await P.evaluate(() => { $('#toast').classList.remove('show'); openSleep(); }); await sleep(400); await P.screenshot({ path: '/tmp/s-sleep.png' }); await P.click('.sh-cancel');
@@ -97,6 +100,54 @@ async function until(p, fn, arg, ms = 12000) { const t = Date.now(); for (;;) { 
     await P.setViewportSize({ width: 393, height: 852 }); await sleep(200); await P.screenshot({ path: '/tmp/s-home-full.png' }); await P.setViewportSize({ width: 375, height: 667 }); await sleep(200); check('the 24-hour summary is clear of the buttons on a small iPhone', await P.evaluate(() => $('.day-sum').getBoundingClientRect().bottom <= $('.acts').getBoundingClientRect().top)); await P.screenshot({ path: '/tmp/s-home-se.png' });
     await settings(P); await P.setViewportSize({ width: 393, height: 852 }); await P.screenshot({ path: '/tmp/s-set.png' });
   }
+
+  // --- dairy and dairy-free, on two phones, one of them updating later ---
+  if (part('dairy')) {
+    const home = p => p.click('.tab[data-to="now"]'), hist = p => p.click('.tab[data-to="history"]'), text = (p, s) => p.evaluate(s => document.querySelector(s).innerText, s);
+    const on = p => p.evaluate(() => [...document.querySelectorAll('#sheet [data-act="dairy"][aria-pressed="true"]')].map(c => c.dataset.v).join());
+    if (PREV) serveOld = 'prev';
+    const M = await phone('M'); await start(M); await feed(M, 90); await M.evaluate(() => { const e = feeds()[0]; setEv(Object.assign({}, e, { s: e.s - 3 * HOUR, e: e.s - 3 * HOUR })); commit(); }); const mc = await invite(M);
+    const N = await phone('N'); await N.fill('#welcomeCode', mc); await N.click('[data-act="welcomeJoin"]');
+    await until(N, () => document.querySelector('#phoneName')); await N.click('.sh-cancel'); await sync(M, N);
+    const before = await M.evaluate(() => JSON.stringify(S.ev));
+    serveOld = false; await M.reload(); await sleep(700); await home(M);
+    check('updating leaves logged feeds exactly as they were', await M.evaluate(() => JSON.stringify(S.ev)) === before);
+    check('unmarked feeds are not guessed', !/dairy|marked/.test(await text(M, '#v-now')), await text(M, '#v-now'));
+    await M.click('.act.feed'); check('nothing is chosen the first time', await on(M) === '');
+    await M.fill('#amt', '60'); check('the Kendamil scoops show', /Kendamil: 2/.test(await text(M, '#scoops')));
+    await M.click('[data-act="dairy"][data-v="n"]'); check('and hide for dairy-free', await text(M, '#scoops') === '');
+    await sleep(400); await M.screenshot({ path: '/tmp/s-dairy-sheet.png' });
+    await M.click('.sh-save'); await sync(M, N);
+    if (PREV) {
+      await N.evaluate(() => { openFeed(feeds()[0]); document.querySelector('#amt').value = '65'; saveSheet(); }); await sync(N, M);
+      check('a phone not updated yet keeps the mark when it edits the feed', await M.evaluate(() => feeds()[0].b === 65 && feeds()[0].dy === 'n'));
+      await N.reload(); await sleep(700);
+    }
+    await home(N); check('the other phone shows dairy-free', /ml of dairy-free formula/.test(await text(N, '#facts')), await text(N, '#facts'));
+    await N.click('.act.feed'); check('it remembers the last choice', await on(N) === 'n');
+    await N.click('[data-act="milk"][data-v="e"]'); check('expressed milk does not take on the formula choice', await on(N) === '');
+    await N.click('[data-act="milk"][data-v="f"]'); check('and formula gets it back', await on(N) === 'n');
+    await N.click('[data-act="dairy"][data-v="y"]'); await N.click('[data-act="milk"][data-v="e"]'); check('a choice made by hand stays', await on(N) === 'y');
+    await N.fill('#amt', '40'); await N.click('.sh-save'); await sync(N, M);
+    const ml = PREV ? 65 : 60, want = `${ml} ml dairy-free, 40 ml dairy, 90 ml not marked`;
+    check('home splits the last 24 hours', (await text(M, '.day-sum')).includes(`(${ml} dairy-free, 40 dairy)`), await text(M, '.day-sum'));
+    await M.evaluate(() => { const id = Object.values(S.ev).find(e => e.b === 90).i; openFeed(S.ev[id]); });
+    check('an old feed opens unmarked', await on(M) === ''); await M.click('[data-act="dairy"][data-v="n"]'); await M.click('.sh-save'); await sync(M, N);
+    check('an old feed can be marked, on both phones', await N.evaluate(() => Object.values(S.ev).find(e => e.b === 90).dy) === 'n');
+    await M.click('#toastBtn'); await sync(M, N); check('and that can be undone', await N.evaluate(() => !Object.values(S.ev).find(e => e.b === 90).dy));
+    await M.evaluate(() => { const e = feeds().find(x => x.dy === 'n'); openFeed(e); }); await M.click('[data-act="dairy"][data-v="n"]'); check('a second tap clears the choice', await on(M) === ''); await M.click('.sh-cancel');
+    const saved = await M.evaluate(async () => { const got = {}, f = window.shareOrDownload; window.shareOrDownload = (n, t, c) => { got[n.split('.').pop()] = typeof c === 'string' ? c : Array.from(c); }; exportData('csv'); exportData('json'); makeReport(7); window.shareOrDownload = f; return got; });
+    check('CSV has a dairy column', /,dairy$/m.test(saved.csv) && /,dairy-free$/m.test(saved.csv), saved.csv);
+    check('a backup keeps the marks', JSON.parse(saved.json).ev.filter(e => e.dy).length === 2);
+    fs.writeFileSync('/tmp/report-dairy.pdf', Buffer.from(saved.pdf)); check('the report splits the milk', Buffer.from(saved.pdf).toString('latin1').includes(want));
+    check('both phones hold the same dairy log', await M.evaluate(() => digest('x')) === await N.evaluate(() => digest('x')));
+    await M.evaluate(() => { L.hideAcct = L.hidePush = true; save(); renderNotices(); setEv({ i: 'nn', k: 'n', s: Date.now() - HOUR, w: 1, d: 1 }); for (let h = 5; h < 23; h += 3) { setEv({ i: `df${h}`, k: 'f', s: Date.now() - h * HOUR, b: 120, m: 'f', dy: 'n' }); setEv({ i: `dn${h}`, k: 'n', s: Date.now() - h * HOUR, w: h > 5 ? 1 : 0, d: h > 15 ? 1 : 0 }); } setEv({ i: 'ss', k: 's', s: Date.now() - 4 * HOUR, e: Date.now() - 2 * HOUR }); commit(); $('#toast').classList.remove('show'); });
+    await home(M); await sleep(300); await M.screenshot({ path: '/tmp/s-dairy-home.png' });
+    await M.setViewportSize({ width: 375, height: 667 }); await sleep(200); check('the split fits above the buttons on a small iPhone', await M.evaluate(() => $('.day-sum').getBoundingClientRect().bottom <= $('.acts').getBoundingClientRect().top)); await M.screenshot({ path: '/tmp/s-dairy-se.png' });
+    await M.setViewportSize({ width: 393, height: 660 }); await hist(M); await sleep(200); await M.screenshot({ path: '/tmp/s-dairy-history.png' });
+  }
+
+  if (!part('sync')) return finish();
 
   // --- two phones ---
   const A = await phone('A'); await start(A); await feed(A, 90); await feed(A, 75);
@@ -227,6 +278,10 @@ async function until(p, fn, arg, ms = 12000) { const t = Date.now(); for (;;) { 
   const E = await phone('E'); await clone(E); await E.click('[data-act="acctIn"]'); await sleep(1500);
   check('the deleted account is gone', /no longer exists/.test(await toast(E)), await toast(E));
 
+  return finish();
+
+  async function finish() {
   console.log(`\n${pass} passed, ${fail} failed; page errors: ${errors.length ? errors.join('\n') : 'none'}`);
   await browser.close(); site.close(); process.exit(fail || errors.length ? 1 : 0);
+  }
 })().catch(e => { console.error(e); process.exit(2); });

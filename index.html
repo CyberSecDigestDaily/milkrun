@@ -250,7 +250,7 @@ body.kb #sheet{padding-bottom:12px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 @media (min-height:780px){.moon{width:188px;height:188px}.act{min-height:112px}}
 @media (max-height:720px){.moon{width:80px;height:80px;margin-bottom:0}.hero-time{font-size:clamp(52px,16vw,64px)}.hero-sub{font-size:17px;margin-top:2px}
-  .facts{margin-top:8px;font-size:14.5px}.day{margin-top:10px}.day-sum{font-size:13.5px}.act{min-height:84px;border-radius:26px}.slp{min-height:50px;margin-top:8px}.acts{gap:8px}.act span{font-size:23px}.act svg{width:32px;height:32px}.controls{padding-top:12px}}
+  .facts{margin-top:8px;font-size:14.5px;max-width:none}.day{margin-top:10px}.day-sum{font-size:13.5px}.act{min-height:84px;border-radius:26px}.slp{min-height:50px;margin-top:8px}.acts{gap:8px}.act span{font-size:23px}.act svg{width:32px;height:32px}.controls{padding-top:12px}}
 </style>
 </head>
 <body>
@@ -315,7 +315,7 @@ body.kb #sheet{padding-bottom:12px}
 
 <script>
 'use strict';
-const VERSION = '3.1.0';
+const VERSION = '3.2.0';
 const SITE = 'babyfeedtracker.co.uk';
 const ON_SITE = location.hostname === SITE;
 // The old address (Milk Run on GitHub Pages) keeps working, and offers to move each phone to the site.
@@ -385,7 +385,20 @@ function nextDue() { const f = feeds()[0]; return f ? f.s + S.cfg.every * MIN : 
 function nappyDue() { const n = nappies()[0]; return n ? n.s + S.cfg.nappy * MIN : null; }
 function lastMilk() { const f = feeds().find(x => x.b); return f ? f.m || 'f' : 'f'; }
 function lastAmount() { const f = feeds().find(x => x.b); return f ? f.b : 60; }
-function milkText(f) { return f.m === 'e' ? 'expressed milk' : 'formula'; }
+const DAIRY = { y: 'dairy', n: 'dairy-free' };   // a feed's `dy`; feeds without one were never marked
+function milkText(f) { return `${DAIRY[f.dy] ? DAIRY[f.dy] + ' ' : ''}${f.m === 'e' ? 'expressed milk' : 'formula'}`; }
+// Formula and expressed milk each remember their own last dairy choice.
+function lastDairy(m) { const f = feeds().find(x => x.b && DAIRY[x.dy] && (x.m || 'f') === m); return f ? f.dy : ''; }
+// How the milk in some feeds splits, like "600 ml dairy-free, 200 ml dairy". Empty until one is marked.
+// The short form, for lines that already give the total, is like "600 dairy-free, 200 dairy".
+function dairyText(list, short) {
+  const t = { n: 0, y: 0, u: 0 };
+  for (const e of list) if (e.k === 'f' && e.b) t[DAIRY[e.dy] ? e.dy : 'u'] += e.b;
+  if (!t.n && !t.y) return '';
+  const parts = [[t.n, 'dairy-free'], [t.y, 'dairy'], [t.u, 'not marked']].filter(x => x[0]);
+  if (parts.length === 1) return `all ${parts[0][1]}`;
+  return short ? parts.filter(x => x[1] !== 'not marked').map(x => `${x[0]} ${x[1]}`).join(', ') : parts.map(x => `${x[0]} ml ${x[1]}`).join(', ');
+}
 // Text for a feed. Breastfeeding segments (g) come from the archived v1 timer and are shown read-only.
 function feedText(f) {
   const parts = [], order = [];
@@ -573,7 +586,8 @@ function renderDay(now) {
   if (!live().length) return setHTML($('#day'), '');
   let sum = '';
   if (nf || wet || dirty || dry) {
-    sum = `Last 24 hours: ${plural(nf, 'feed')}${ml ? `, ${ml} ml` : ''}.`;
+    const split = dairyText(live().filter(e => e.s >= from && e.s <= now), true);
+    sum = `Last 24 hours: ${plural(nf, 'feed')}${ml ? `, ${ml} ml` : ''}${split ? ` (${split})` : ''}.`;
     if (wet || dirty || dry) sum += ` Nappies: ${wet} wet, ${dirty} dirty${dry ? `, ${dry} clean` : ''}.`;
   }
   if (slept >= MIN) sum = `${sum || 'Last 24 hours:'} ${sum ? 'Asleep' : 'asleep'} ${fmt.short(slept)}.`;
@@ -587,7 +601,7 @@ function findDupes(evs) {
   for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length && list[j].s - list[i].s <= 10 * MIN; j++) {
     const a = list[i], b = list[j];
     if (a.k !== b.k || !a.by || !b.by || a.by === b.by) continue;
-    const same = a.k === 's' ? Math.abs((a.e || 0) - (b.e || 0)) <= 10 * MIN : a.k === 'g' ? growthText(a) === growthText(b) : a.k === 'n' ? (!!a.w === !!b.w && !!a.d === !!b.d) : (Math.abs((a.b || 0) - (b.b || 0)) <= 5 && (a.m || 'f') === (b.m || 'f'));
+    const same = a.k === 's' ? Math.abs((a.e || 0) - (b.e || 0)) <= 10 * MIN : a.k === 'g' ? growthText(a) === growthText(b) : a.k === 'n' ? (!!a.w === !!b.w && !!a.d === !!b.d) : (Math.abs((a.b || 0) - (b.b || 0)) <= 5 && (a.m || 'f') === (b.m || 'f') && (!a.dy || !b.dy || a.dy === b.dy));
     if (same) { out.add(a.i); out.add(b.i); }
   }
   return out;
@@ -598,10 +612,10 @@ const dayStart = (t, add = 0) => { const d = new Date(t); d.setHours(0, 0, 0, 0)
 function dayTotals(n) {
   const now = Date.now(), all = live(), sl = sleeps(), out = [];
   for (let i = n - 1; i >= 0; i--) {
-    const t = dayStart(now, -i), end = dayStart(now, 1 - i), d = { t, today: !i, feeds: 0, breast: 0, milk: 0, nappy: 0, wet: 0, dirty: 0, sleep: sleepMs(t, end, sl) };
+    const t = dayStart(now, -i), end = dayStart(now, 1 - i), d = { t, today: !i, feeds: 0, breast: 0, milk: 0, dairy: 0, free: 0, nappy: 0, wet: 0, dirty: 0, sleep: sleepMs(t, end, sl) };
     for (const e of all) {
       if (e.s < t || e.s >= end) continue;
-      if (e.k === 'f') { d.feeds++; d.milk += e.b || 0; if (e.g && e.g.length) d.breast++; }
+      if (e.k === 'f') { d.feeds++; d.milk += e.b || 0; if (e.dy === 'y') d.dairy += e.b || 0; if (e.dy === 'n') d.free += e.b || 0; if (e.g && e.g.length) d.breast++; }
       else if (e.k === 'n') { if (!isDry(e)) d.nappy++; d.wet += e.w ? 1 : 0; d.dirty += e.d ? 1 : 0; }
     }
     out.push(d);
@@ -630,8 +644,8 @@ function barsHTML(key) {
   const name = d => d.today ? 'Today' : new Date(d.t).toLocaleDateString('en-GB', { weekday: 'short' });
   const title = { milk: 'Milk each day, ml', nappy: 'Wet and dirty nappies each day', sleep: 'Sleep each day, hours' }[key];
   const avg = !full.length ? 'Averages start after the first full day.' : 'Average: ' + (key === 'milk' ? `${Math.round(mean(full, 'milk'))} ml over ${one(mean(full, 'feeds'))} feeds a day.` : key === 'nappy' ? `${one(mean(full, 'wet'))} wet and ${one(mean(full, 'dirty'))} dirty a day.` : `${fmt.short(mean(full, 'sleep'))} a day.`);
-  const c = { milk: 'butter', nappy: 'mint', sleep: 'sky' }[key];
-  return `<h2>${title}</h2><p>${avg}</p><div class="bars" style="--c:var(--${c})" role="img" aria-label="${days.map(d => `${name(d)} ${val(d[key])}`).join(', ')}">${days.map(d => `<div class="${d.today ? 'now' : ''}"><div class="plot">${val(d[key])}${d[key] ? `<i style="height:${Math.max(3, d[key] / max * 80).toFixed(1)}px"></i>` : ''}</div><span>${name(d)}</span></div>`).join('')}</div>`;
+  const c = { milk: 'butter', nappy: 'mint', sleep: 'sky' }[key], split = key === 'milk' ? dairyText(feeds().filter(e => e.s >= days[0].t && e.s < dayStart(Date.now(), 1))) : '';
+  return `<h2>${title}</h2><p>${avg}${split ? `<br>These 7 days: ${split}.` : ''}</p><div class="bars" style="--c:var(--${c})" role="img" aria-label="${days.map(d => `${name(d)} ${val(d[key])}`).join(', ')}">${days.map(d => `<div class="${d.today ? 'now' : ''}"><div class="plot">${val(d[key])}${d[key] ? `<i style="height:${Math.max(3, d[key] / max * 80).toFixed(1)}px"></i>` : ''}</div><span>${name(d)}</span></div>`).join('')}</div>`;
 }
 const shortDate = t => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 function weightHTML() {
@@ -651,9 +665,9 @@ function renderHistory() {
   let cur = '', group = [];
   const flush = () => {
     if (!group.length) return;
-    const gf = group.filter(e => e.k === 'f'), ml = gf.reduce((t, e) => t + (e.b || 0), 0), nn = group.filter(e => e.k === 'n').length;
+    const gf = group.filter(e => e.k === 'f'), ml = gf.reduce((t, e) => t + (e.b || 0), 0), nn = group.filter(e => e.k === 'n').length, split = dairyText(gf, true);
     const slept = sleepMs(dayStart(group[0].s), dayStart(group[0].s, 1), sl);
-    const sum = [gf.length && plural(gf.length, 'feed'), ml && `${ml} ml`, nn && plural(nn, 'nappy', 'nappies'), slept >= MIN && `${fmt.short(slept)} asleep`].filter(Boolean).join(', ');
+    const sum = [gf.length && plural(gf.length, 'feed'), ml && `${ml} ml${split ? ` (${split})` : ''}`, nn && plural(nn, 'nappy', 'nappies'), slept >= MIN && `${fmt.short(slept)} asleep`].filter(Boolean).join(', ');
     html += `<div class="daygroup"><div class="dayhead"><h2>${cur}</h2><span>${sum}</span></div>`;
     for (const e of group) html += entryRow(e, fl, dupes);
     html += '</div>'; group = [];
@@ -875,7 +889,7 @@ function setWhen(t) { $('#wDate').value = fmt.date(t); $('#wTime').value = fmt.t
 function openFeed(e) {
   const isNew = !e;
   e = e || { i: rid(), k: 'f', s: Date.now(), b: lastAmount(), m: lastMilk() };
-  F = { kind: 'feed', id: e.i, isNew, ev: e, milk: e.m || 'f' };
+  F = { kind: 'feed', id: e.i, isNew, ev: e, milk: e.m || 'f', dairy: isNew ? lastDairy(e.m || 'f') : e.dy || '' };
   const breast = e.g && e.g.length;
   openSheet('feed', isNew ? 'Feed' : 'Edit feed', isNew ? 'Save feed' : 'Save changes', `
     <h3><label for="amt">Amount</label></h3>
@@ -884,6 +898,7 @@ function openFeed(e) {
     <p class="hint" id="scoops"></p>
     <h3>Milk</h3>
     <div class="chips butter">${[['f', 'Formula'], ['e', 'Expressed']].map(([v, l]) => `<button class="chip" data-act="milk" data-v="${v}" aria-pressed="${F.milk === v}">${l}</button>`).join('')}</div>
+    <div class="chips butter" style="margin-top:8px">${[['y', 'Dairy'], ['n', 'Dairy-free']].map(([v, l]) => `<button class="chip" data-act="dairy" data-v="${v}" aria-pressed="${F.dairy === v}">${l}</button>`).join('')}</div>
     <h3>When</h3>${whenHTML(e.s)}
     ${breast ? `<p class="note">Breastfeeding recorded with the old timer: ${esc(feedText({ g: e.g, e: e.e }))}.</p>` : ''}`);
   updateRel(); updateScoops();
@@ -933,10 +948,12 @@ function openGrowth(e) {
 // Reads a measurement box. Empty is 0, anything that isn't a number is NaN.
 const readNum = id => { const v = $('#' + id).value.trim().replace(',', '.'); return v ? Number(v) : 0; };
 function updateGrowth() { const v = readNum('gWt'); $('#gHint').textContent = v >= .3 && v <= 30 ? lbOz(v * 1000) : ''; }
+function setDairy(v) { F.dairy = v; document.querySelectorAll('#sheet .chip[data-act="dairy"]').forEach(c => c.setAttribute('aria-pressed', String(c.dataset.v === v))); updateScoops(); }
 function readAmount() { const v = parseInt(($('#amt') || {}).value, 10); return isFinite(v) ? v : 0; }
 function updateScoops() {
   const ml = readAmount(), el = $('#scoops'); if (!el) return;
-  el.textContent = ml > 0 && ml % 30 === 0 ? `Kendamil: ${plural(ml / 30, 'level scoop')} to ${ml} ml of water.` : '';
+  // Kendamil is a dairy formula, so its scoops don't apply to dairy-free or expressed milk.
+  el.textContent = ml > 0 && ml % 30 === 0 && F.milk === 'f' && F.dairy !== 'n' ? `Kendamil: ${plural(ml / 30, 'level scoop')} to ${ml} ml of water.` : '';
   document.querySelectorAll('#sheet .chip[data-act="amt"]').forEach(c => c.setAttribute('aria-pressed', String(Number(c.dataset.v) === ml)));
 }
 function saveSheet() {
@@ -954,6 +971,7 @@ function saveSheet() {
     const b = readAmount(), breast = F.ev.g && F.ev.g.length;
     if (!breast && (b < 1 || b > 400)) return toast('Enter an amount between 1 and 400 ml.');
     const e = Object.assign({}, F.ev, { s, b, m: F.milk });
+    if (F.dairy && b) e.dy = F.dairy; else delete e.dy;
     if (breast) { const shift = s - F.ev.s; e.g = F.ev.g.map(x => [x[0], x[1] + shift, x[2] + shift]); e.e = (F.ev.e || F.ev.s) + shift; }
     else e.e = s;
     delete e.x;
@@ -1010,7 +1028,8 @@ const ACT = {
   hideMove: () => { L.hideMove = true; save(); renderNotices(); },
   hideNote: () => { L.note = ''; save(); renderNotices(); },
   amt: el => { $('#amt').value = el.dataset.v; updateScoops(); },
-  milk: el => { F.milk = el.dataset.v; el.parentElement.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', String(c === el))); },
+  milk: el => { F.milk = el.dataset.v; el.parentElement.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', String(c === el))); if (F.isNew && !F.dairyPicked) setDairy(lastDairy(F.milk)); updateScoops(); },
+  dairy: el => { F.dairyPicked = true; setDairy(F.dairy === el.dataset.v ? '' : el.dataset.v); },   // a second tap clears it
   ntype: el => { F.type = el.dataset.v; el.parentElement.querySelectorAll('button').forEach(c => c.setAttribute('aria-pressed', String(c === el))); },
   whenNow: () => setWhen(Date.now()),
   edit: el => { const e = S.ev[el.dataset.id]; if (!e) return; ({ n: openNappy, s: openSleep, g: openGrowth }[e.k] || openFeed)(e); },
@@ -1699,12 +1718,12 @@ function exportData(kind) {
   const stamp = new Date().toISOString().slice(0, 10);
   if (kind === 'json') return shareOrDownload(`baby-feed-tracker-backup-${stamp}.json`, 'application/json', JSON.stringify({ app: 'milkrun', v: 1, exported: new Date().toISOString(), cfg: S.cfg, ev: Object.values(S.ev) }, null, 1));
   const iso = t => `${fmt.date(t)} ${fmt.time(t)}`;
-  const rows = [['type', 'time', 'bottle_ml', 'milk', 'wet', 'dirty', 'clean_and_dry', 'breast_left_min', 'breast_right_min', 'sleep_end', 'sleep_min', 'weight_kg', 'length_cm', 'head_cm']];
+  const rows = [['type', 'time', 'bottle_ml', 'milk', 'wet', 'dirty', 'clean_and_dry', 'breast_left_min', 'breast_right_min', 'sleep_end', 'sleep_min', 'weight_kg', 'length_cm', 'head_cm', 'dairy']];
   for (const e of live().sort((a, b) => a.s - b.s)) {
-    if (e.k === 'n') rows.push(['nappy', iso(e.s), '', '', e.w ? 1 : 0, e.d ? 1 : 0, isDry(e) ? 1 : 0, '', '', '', '', '', '', '']);
-    else if (e.k === 's') rows.push(['sleep', iso(e.s), '', '', '', '', '', '', '', e.e ? iso(e.e) : '', e.e ? Math.round((e.e - e.s) / MIN) : '', '', '', '']);
-    else if (e.k === 'g') rows.push(['measurements', iso(e.s), '', '', '', '', '', '', '', '', '', e.wt ? kg(e.wt) : '', e.len ? e.len / 10 : '', e.hd ? e.hd / 10 : '']);
-    else { const br = e.g && e.g.length; rows.push(['feed', iso(e.s), e.b || 0, e.b ? (e.m === 'e' ? 'expressed' : 'formula') : '', '', '', '', br ? Math.round(sideMs(e.g, 'L', e.e) / MIN) : '', br ? Math.round(sideMs(e.g, 'R', e.e) / MIN) : '', '', '', '', '', '']); }
+    if (e.k === 'n') rows.push(['nappy', iso(e.s), '', '', e.w ? 1 : 0, e.d ? 1 : 0, isDry(e) ? 1 : 0, '', '', '', '', '', '', '', '']);
+    else if (e.k === 's') rows.push(['sleep', iso(e.s), '', '', '', '', '', '', '', e.e ? iso(e.e) : '', e.e ? Math.round((e.e - e.s) / MIN) : '', '', '', '', '']);
+    else if (e.k === 'g') rows.push(['measurements', iso(e.s), '', '', '', '', '', '', '', '', '', e.wt ? kg(e.wt) : '', e.len ? e.len / 10 : '', e.hd ? e.hd / 10 : '', '']);
+    else { const br = e.g && e.g.length; rows.push(['feed', iso(e.s), e.b || 0, e.b ? (e.m === 'e' ? 'expressed' : 'formula') : '', '', '', '', br ? Math.round(sideMs(e.g, 'L', e.e) / MIN) : '', br ? Math.round(sideMs(e.g, 'R', e.e) / MIN) : '', '', '', '', '', '', (e.b && DAIRY[e.dy]) || '']); }
   }
   shareOrDownload(`baby-feed-tracker-${stamp}.csv`, 'text/csv', rows.map(r => r.join(',')).join('\n'));
 }
@@ -1753,16 +1772,17 @@ function reportPdf(n) {
   d.text(48, y, 'Average for each full day', { size: 13, bold: true }); y += 20;
   const span = l => ` (${plural(l.length, 'full day')})`, line = (a, b) => { d.text(48, y, a); d.text(150, y, b, { bold: true }); y += 17; };
   line('Milk from bottles', f.length ? `${Math.round(mean(f, 'milk'))} ml, over ${one(mean(f, 'feeds'))} feeds${span(f)}` : 'No full days logged');
-  const fs = feeds().filter(e => e.s >= days[0].t).reverse(), gaps = fs.slice(1).map((e, i) => e.s - fs[i].s);
+  const fs = feeds().filter(e => e.s >= days[0].t).reverse(), split = dairyText(fs), gaps = fs.slice(1).map((e, i) => e.s - fs[i].s);
   if (gaps.length) line('Time between feeds', `${fmt.short(gaps.reduce((a, b) => a + b, 0) / gaps.length)} on average, ${fmt.short(Math.max(...gaps))} at most`);
   line('Nappies', np.length ? `${one(mean(np, 'wet'))} wet and ${one(mean(np, 'dirty'))} dirty${span(np)}` : 'No full days logged');
   line('Sleep', sl.length ? `${fmt.short(mean(sl, 'sleep'))}${span(sl)}` : 'No full days logged');
+  if (split) { y += 2; d.text(48, y, `Milk in the whole period: ${split}.`); y += 17; }
   if (days.some(x => x.breast)) { d.text(48, y, 'Breastfeeds are counted as feeds but have no amount.', { grey: true }); y += 17; }
   y += 18; d.text(48, y, 'Each day', { size: 13, bold: true }); y += 22;
   const cell = (day, k, v) => day.t < start[k] ? '-' : v;
-  table([['Date', 48], ['Feeds', 245], ['Milk, ml', 315], ['Wet', 375], ['Dirty', 435], ['Sleep', 547]], days.slice().reverse().map(x => [
+  table([['Date', 48], ['Feeds', split ? 195 : 245], ['Milk, ml', split ? 250 : 315], ...(split ? [['Dairy', 300], ['Dairy-free', 370]] : []), ['Wet', split ? 415 : 375], ['Dirty', split ? 465 : 435], ['Sleep', 547]], days.slice().reverse().map(x => [
     new Date(x.t).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) + (x.today ? ' (so far)' : ''),
-    cell(x, 'f', x.feeds), cell(x, 'f', x.milk), cell(x, 'n', x.wet), cell(x, 'n', x.dirty), x.t < start.s ? '-' : x.sleep < MIN ? '0' : fmt.short(x.sleep)]));
+    cell(x, 'f', x.feeds), cell(x, 'f', x.milk), ...(split ? [x.dairy, x.free].map(v => cell(x, 'f', v || (x.milk > x.dairy + x.free ? '-' : 0))) : []), cell(x, 'n', x.wet), cell(x, 'n', x.dirty), x.t < start.s ? '-' : x.sleep < MIN ? '0' : fmt.short(x.sleep)]));
   const g = growth();
   if (g.length) {
     y += 18; room(80); d.text(48, y, 'Measurements', { size: 13, bold: true }); y += 22;
