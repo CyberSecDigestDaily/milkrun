@@ -12,7 +12,7 @@ A free, night-friendly baby feed, nappy and sleep tracker: log bottle feeds, nap
 
 ## What it does
 
-- **Feed:** type the exact amount in ml, or tap a preset. Choose formula or expressed milk, and set the exact date and time. It shows the Kendamil scoop count for multiples of 30 ml.
+- **Feed:** type the exact amount in ml, or tap a preset. Choose formula or expressed milk, and dairy or dairy-free (each remembers your last choice), and set the exact date and time. For formula not marked dairy-free, it shows the Kendamil scoop count for multiples of 30 ml.
 - **Nappy:** wet, dirty, wet and dirty, or clean and dry (a check with nothing to change), with an exact date and time.
 - **Sleep:** tap Sleep on Home when the baby falls asleep and again when they wake, on either phone. History adds or corrects a sleep with exact times. If it has run for over 14 hours, the tap asks for the real wake time.
 - **Weight and size:** weight in kg (shown in lb and oz too), length and head size, added from History.
@@ -35,7 +35,8 @@ A free, night-friendly baby feed, nappy and sleep tracker: log bottle feeds, nap
 - Invites: the inviting phone makes a 12-character code (60 bits), and stores the log's secret on the service encrypted with a key derived from the code, under an id that is a hash of the code. The joining phone takes it once; then it's gone. The code itself is never sent.
 - Reminders: after a change, a phone sends the next reminder times and wording (no amounts or names) to the service. A Durable Object alarm sends them as Web Push notifications (VAPID, RFC 8291 encryption) when they fall due, retrying with backoff for up to 45 minutes and dropping subscriptions the push service says are gone. The service's VAPID key pair is generated and kept in a Durable Object.
 - Entries: `k` is `f` feed, `n` nappy, `s` sleep (`e` is 0 while asleep) or `g` measurements (`wt` in g, `len` and `hd` in mm). A phone still on 3.0 stores sleep and measurements safely but shows them as feeds until it updates, which it does the next time it opens online.
-- Version 3.1 (Dec 2026) added sleep, measurements, trends and the PDF report. The Worker didn't change. Version 3.0 (Dec 2026) added passkey accounts, the phone list and the sync safety above. Version 2.0 (Dec 2026) moved to babyfeedtracker.co.uk with built-in notifications and one-time invites. Version 1.2 had moved sync from ntfy.sh, which stopped accepting publishes from web pages, to the Worker. ntfy.sh is no longer used: from Cloudflare's shared addresses it hits ntfy's per-IP daily limit even with a free-account token.
+- Feeds: `b` is ml, `m` is `f` formula or `e` expressed, and `dy` is `y` dairy or `n` dairy-free. Feeds with no `dy` were never marked, and are never guessed.
+- Version 3.2 (Dec 2026) added dairy and dairy-free. The Worker didn't change. Version 3.1 (Dec 2026) added sleep, measurements, trends and the PDF report. The Worker didn't change. Version 3.0 (Dec 2026) added passkey accounts, the phone list and the sync safety above. Version 2.0 (Dec 2026) moved to babyfeedtracker.co.uk with built-in notifications and one-time invites. Version 1.2 had moved sync from ntfy.sh, which stopped accepting publishes from web pages, to the Worker. ntfy.sh is no longer used: from Cloudflare's shared addresses it hits ntfy's per-IP daily limit even with a free-account token.
 
 ## Tests
 
